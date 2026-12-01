@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://beginneree.github.io/ze-map-guide/sitemap.xml
