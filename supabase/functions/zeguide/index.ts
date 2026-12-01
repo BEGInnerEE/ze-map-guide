@@ -94,7 +94,21 @@ function randomToken(): string {
 }
 
 async function steamProfile(steamid: string): Promise<{ name: string; avatar: string } | null> {
-  if (!STEAM_API_KEY) return null;
+  if (!STEAM_API_KEY) {
+    // API キーなし: 公開プロフィールの XML から名前とアイコンを取る
+    try {
+      const r = await fetch(`https://steamcommunity.com/profiles/${steamid}/?xml=1`);
+      const t = await r.text();
+      const pick = (tag: string) => {
+        const m = new RegExp(`<${tag}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${tag}>`).exec(t);
+        return m ? m[1].trim() : "";
+      };
+      const name = pick("steamID"), avatar = pick("avatarFull");
+      return name ? { name: name.slice(0, 64), avatar: /^https:\/\//.test(avatar) ? avatar : "" } : null;
+    } catch {
+      return null;
+    }
+  }
   try {
     const r = await fetch(`https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${STEAM_API_KEY}&steamids=${steamid}`);
     const j = await r.json();
@@ -120,19 +134,13 @@ function loginRedirect(ret: string): Response {
   return new Response(null, { status: 302, headers: { ...CORS, Location: "https://steamcommunity.com/openid/login?" + p.toString() } });
 }
 
-async function loginCallback(url: URL): Promise<Response> {
-  const ret = url.searchParams.get("r") ?? "";
-  if (!originAllowed(ret)) return fail("戻り先が許可されていません", 403);
-  const back = (frag: string) => new Response(null, { status: 302, headers: { ...CORS, Location: ret.split("#")[0] + "#" + frag } });
-
-  const q = url.searchParams;
-  const claimed = q.get("openid.claimed_id") ?? "";
+// Steam に「本当にこの人か」を確かめて、セッションを作る (成功ならトークン、だめなら null)
+async function verifyAndIssue(params: Record<string, string>): Promise<{ token?: string; err?: string }> {
+  const claimed = params["openid.claimed_id"] ?? "";
   const m = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/.exec(claimed);
-  if (!m) return back("zg_err=steam");
-  if (!(q.get("openid.return_to") ?? "").startsWith(FN_URL + "?a=cb")) return back("zg_err=return");
-
+  if (!m) return { err: "steam" };
   const form = new URLSearchParams();
-  for (const [k, v] of q.entries()) if (k.startsWith("openid.")) form.set(k, v);
+  for (const [k, v] of Object.entries(params)) if (k.startsWith("openid.")) form.set(k, String(v));
   form.set("openid.mode", "check_authentication");
   let vt = "";
   try {
@@ -143,17 +151,14 @@ async function loginCallback(url: URL): Promise<Response> {
     });
     vt = await vr.text();
   } catch {
-    return back("zg_err=steam_down");
+    return { err: "steam_down" };
   }
-  if (!/is_valid\s*:\s*true/.test(vt)) return back("zg_err=verify");
-
+  if (!/is_valid\s*:\s*true/.test(vt)) return { err: "verify" };
   const steamid = m[1];
   const token = randomToken();
   const exp = new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString();
   await db("sessions", { method: "POST", body: JSON.stringify({ token, steamid, expires_at: exp }) }, "return=minimal");
-  // 古いセッションを掃除
   try { await db("sessions?expires_at=lt." + encodeURIComponent(new Date().toISOString()), { method: "DELETE" }); } catch { /* */ }
-
   const prof = await steamProfile(steamid);
   if (prof) {
     await db("players?on_conflict=steamid", {
@@ -161,7 +166,18 @@ async function loginCallback(url: URL): Promise<Response> {
       body: JSON.stringify({ steamid, name: prof.name, avatar: prof.avatar }),
     }, "resolution=merge-duplicates,return=minimal").catch(() => {});
   }
-  return back("zg_token=" + token);
+  return { token };
+}
+
+async function loginCallback(url: URL): Promise<Response> {
+  const ret = url.searchParams.get("r") ?? "";
+  if (!originAllowed(ret)) return fail("戻り先が許可されていません", 403);
+  const back = (frag: string) => new Response(null, { status: 302, headers: { ...CORS, Location: ret.split("#")[0] + "#" + frag } });
+  if (!(url.searchParams.get("openid.return_to") ?? "").startsWith(FN_URL + "?a=cb")) return back("zg_err=return");
+  const params: Record<string, string> = {};
+  for (const [k, v] of url.searchParams.entries()) if (k.startsWith("openid.")) params[k] = v;
+  const r = await verifyAndIssue(params);
+  return back(r.token ? "zg_token=" + r.token : "zg_err=" + r.err);
 }
 
 // ───────── 本体 ─────────
@@ -184,9 +200,26 @@ async function handle(req: Request): Promise<Response> {
     case "me": {
       const sid = await session(body.token);
       if (!sid) return json({ steamid: null });
-      const p = await db("players?select=*&steamid=eq." + sid);
+      let p = await db("players?select=*&steamid=eq." + sid);
+      if (!p?.length || !p[0].name) {
+        const prof = await steamProfile(sid);
+        if (prof) {
+          await db("players?on_conflict=steamid", { method: "POST", body: JSON.stringify({ steamid: sid, name: prof.name, avatar: prof.avatar }) }, "resolution=merge-duplicates,return=minimal").catch(() => {});
+          p = await db("players?select=*&steamid=eq." + sid);
+        }
+      }
       const pref = await db("player_prefs?select=*&steamid=eq." + sid);
       return json({ steamid: sid, admin: await isAdmin(sid), player: p?.[0] ?? null, prefs: pref?.[0] ?? null });
+    }
+    case "steamVerify": {
+      // サイト側に戻ってきた Steam の返事 (openid.*) を確かめる。戻り先はサイト (Steam の画面にサイトの名前が出る)
+      const params = body.params;
+      if (!params || typeof params !== "object") return fail("params");
+      const rt = String(params["openid.return_to"] ?? "");
+      if (!originAllowed(rt)) return fail("戻り先が許可されていません", 403);
+      const r = await verifyAndIssue(params as Record<string, string>);
+      if (!r.token) return fail("Steam ログインを確かめられませんでした (" + r.err + ")", 403);
+      return json({ token: r.token });
     }
     case "logout": {
       if (typeof body.token === "string") await db("sessions?token=eq." + encodeURIComponent(body.token), { method: "DELETE" }).catch(() => {});

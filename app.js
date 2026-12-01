@@ -92,7 +92,31 @@ function takeTokenFromHash() {
   m = /zg_err=(\w+)/.exec(h);
   if (m) { history.replaceState(null, '', location.pathname + location.search + '#/'); setTimeout(() => toast('Steam ログインに失敗しました (' + m[1] + ')'), 300); }
 }
-function login() { location.href = FN_URL + '?a=login&r=' + encodeURIComponent(location.origin + location.pathname); }
+// Steam ログイン: 戻り先をこのサイトにする (Steam の画面にこのサイトのアドレスが出る)
+function login() {
+  const back = location.origin + location.pathname;
+  const p = new URLSearchParams({
+    'openid.ns': 'http://specs.openid.net/auth/2.0',
+    'openid.mode': 'checkid_setup',
+    'openid.return_to': back,
+    'openid.realm': location.origin + '/',
+    'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select',
+    'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select'
+  });
+  location.href = 'https://steamcommunity.com/openid/login?' + p.toString();
+}
+// Steam から戻ってきた (?openid.mode=id_res ...) → 確かめてもらってトークンをもらう
+function takeSteamReturn() {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('openid.mode')) return Promise.resolve();
+  const params = {};
+  q.forEach((v, k) => { if (k.indexOf('openid.') === 0) params[k] = v; });
+  history.replaceState(null, '', location.pathname + '#/me');
+  if (params['openid.mode'] !== 'id_res') { toast('Steam ログインをやめました'); return Promise.resolve(); }
+  loading(true);
+  return fn('steamVerify', { params }).then((j) => { auth.token = j.token; lsSet('zg_token', j.token); toast('ログインしました'); })
+    .catch((e) => toast('ログインできませんでした: ' + e.message)).finally(() => loading(false));
+}
 function logout() {
   fn('logout').catch(() => {});
   auth.token = null; auth.steamid = null; auth.admin = false; auth.player = null; auth.prefs = null;
@@ -106,7 +130,7 @@ function loadMe() {
     renderAuth();
   }).catch(() => renderAuth());
 }
-function myName() { return (auth.player && auth.player.name) || 'プレイヤー'; }
+function myName() { return (auth.player && auth.player.name) || 'Steam ユーザー'; }
 function renderAuth() {
   const on = !!auth.steamid;
   $('loginBtn').classList.toggle('hidden', on);
@@ -801,7 +825,7 @@ function renderPlayer(sid, isMe) {
     const p = ps.find((x) => x.steamid === sid) || (isMe && auth.player) || null;
     const sel = pref && pref[0] ? pref[0].sel_title : (p ? p.sel_title : '');
     const shareUrl = location.origin + location.pathname + '#/player/' + sid;
-    const name = p ? p.name || sid : sid;
+    const name = (p && p.name) || 'Steam ユーザー';
     const head = `<div class="prof">${avatarHtml(p)}<div><h1>${esc(name)}${sel ? `<span class="ttl" style="font-size:13px;vertical-align:middle">${esc(sel)}</span>` : ''}</h1><div class="hint" style="margin:4px 0 0"><a href="https://steamcommunity.com/profiles/${esc(sid)}" target="_blank" rel="noopener"><i class="ti ti-brand-steam"></i> Steam プロフィール</a></div></div><span class="sp"></span>
       <button class="btn" type="button" id="shareCopy"><i class="ti ti-link"></i>URL をコピー</button>
       <a class="btn" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(name + ' の ZE 戦績 — 勝率 ' + (p ? pct(p.wins, p.rounds) : 0) + '%')}&url=${encodeURIComponent(shareUrl)}"><i class="ti ti-brand-x"></i>ポスト</a>
@@ -942,4 +966,4 @@ $('ceSave').onclick = () => {
 takeTokenFromHash();
 renderFilters();
 onRoute();
-Promise.all([loadAll(), loadMe()]).then(() => { ready = true; renderFilters(); if (route.page !== 'edit') onRoute(); else if (!editId) $('btnSave').textContent = auth.admin ? '保存して公開' : '追加を申請'; });
+Promise.all([loadAll(), takeSteamReturn().then(loadMe)]).then(() => { ready = true; renderFilters(); if (route.page !== 'edit') onRoute(); else if (!editId) $('btnSave').textContent = auth.admin ? '保存して公開' : '追加を申請'; });
