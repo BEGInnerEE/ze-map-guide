@@ -1,0 +1,945 @@
+/* ZE GUIDE — app.js */
+'use strict';
+
+// ================= 設定 / 共通 =================
+const CFG = window.ZG_CONFIG || {};
+const SB_URL = CFG.supabaseUrl;
+const SB_KEY = CFG.supabaseKey;
+const FN_URL = SB_URL + '/functions/v1/zeguide';
+const RANK_MIN = CFG.rankMinRounds || 5;
+
+const DIFFS = [
+  { k: 'easy', l: 'EASY', c: '#4ade80' },
+  { k: 'normal', l: 'NORMAL', c: '#60a5fa' },
+  { k: 'hard', l: 'HARD', c: '#facc15' },
+  { k: 'very_hard', l: 'VERY HARD', c: '#fb923c' },
+  { k: 'extreme', l: 'EXTREME', c: '#c084fc' },
+  { k: 'extreme_plus', l: 'EXTREME+', c: '#ff4d8d', legacy: true },
+  { k: 'nightmare', l: 'NIGHTMARE', c: '#f87171' },
+  { k: 'impossible', l: 'IMPOSSIBLE', c: '#fb7185' }
+];
+const CATS = [
+  { k: 'FF', l: 'FF（ファイナルファンタジー）' },
+  { k: 'MG', l: 'MG' },
+  { k: 'レーザー', l: 'レーザー' },
+  { k: 'item有ディフェンド', l: 'item有ディフェンド' },
+  { k: 'ディフェンド', l: 'ディフェンド' },
+  { k: 'OBJ/OBF', l: 'OBJ/OBF' }
+];
+// ZeHud の称号 (ゲームの中と同じ)
+const TITLES = [
+  ['ボスキラー', 'ボスのとどめを 10 回'], ['最後の砦', '最後の 1 人で生き残ってクリア'],
+  ['開拓者', 'サーバーで初めてそのステージをクリアしたメンバー'], ['初見突破', '初めてのマップを 3 ラウンド以内にクリア'],
+  ['MVP', 'ラウンド MVP を 20 回'], ['鉄壁', 'ゾンビへのダメージ合計 100 万'],
+  ['名リーダー', 'リーダーで「よかった」(!good) を 10 回もらう'], ['週間達成', '今週のお題の達成に参加'],
+  ['殿堂入り', 'シーズンで 3 位以内'], ['賞金稼ぎ', '賞金首の賞金を 5 回もらう'],
+  ['勝負師', 'クリア予想を 10 回当てる'], ['常連', '100 ラウンド遊ぶ']
+];
+const DEFAULT_ITEM_CATS = ['追尾型', '設置型', 'サポート', 'キーアイテム', 'その他'];
+const FONT_LIST = [{ l: 'デフォルト', v: '' }, { l: '明朝', v: '"Noto Serif JP",serif' }, { l: 'ゴシック', v: '"Noto Sans JP",sans-serif' }, { l: '等幅', v: 'monospace' }];
+const PRESET_COLORS = ['#ffffff', '#d4d4d4', '#a3a3a3', '#737373', '#404040', '#000000', '#ff5f6d', '#ff9f5a', '#f5c842', '#22d3a0', '#5ee0bb', '#7c6ff7', '#a89df9', '#3b82f6', '#60a5fa', '#f87171', '#fb923c', '#fbbf24', '#34d399', '#2dd4bf', '#818cf8', '#c084fc', '#f472b6', '#38bdf8', '#dc2626', '#ea580c', '#d97706', '#16a34a', '#0891b2', '#4f46e5'];
+const EMOJIS = { '基本': ['😀', '😎', '🤔', '😱', '🔥', '💀', '⚡', '🎯', '🎮', '🏆', '💪', '👍', '❤️', '⭐', '✅', '❌'], '戦闘': ['⚔️', '🛡️', '💣', '🔫', '🗡️', '🏹', '🧨', '💥', '🔪', '☠️', '🩸', '🔦'], 'CS2': ['🗺️', '📍', '🏁', '🚩', '🔴', '🟢', '🔵', '💎', '🥇', '📦', '🔑', '💡', '⚠️'] };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const safeUrl = (u) => { u = String(u || '').trim(); return /^(https?:\/\/|data:image\/)/i.test(u) ? esc(u) : ''; };
+const ss = (v) => (v == null ? '' : String(v));
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 容量オーバーなど */ } };
+const lsDel = (k) => { try { localStorage.removeItem(k); } catch (e) { /* */ } };
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600); }
+let loadingN = 0;
+function loading(on) { loadingN = Math.max(0, loadingN + (on ? 1 : -1)); $('loading').classList.toggle('on', loadingN > 0); }
+function diffMeta(k) { return DIFFS.find((d) => d.k === k) || { k: k || '', l: ss(k).toUpperCase() || '—', c: '#9a9ca5' }; }
+function diffRank(k) { const i = DIFFS.findIndex((d) => d.k === k); return i < 0 ? -1 : i; }
+function dbadge(k) { const d = diffMeta(k); return `<span class="dbadge" style="background:${d.c}26;color:${d.c}">${esc(d.l)}</span>`; }
+function mono(name) {
+  const parts = ss(name).replace(/^ze_/i, '').split(/[_\-\s]+/).filter(Boolean);
+  const s = parts.length >= 2 ? parts[0][0] + parts[1][0] : ss(parts[0]).slice(0, 2);
+  return esc((s || '?').toUpperCase());
+}
+function fmtMin(m) { m = m | 0; if (m < 60) return m + ' 分'; const h = Math.floor(m / 60); return h + ' 時間' + (m % 60 ? ' ' + (m % 60) + ' 分' : ''); }
+function pct(w, r) { return r > 0 ? Math.round((w * 1000) / r) / 10 : 0; }
+function itemTeam(it) {
+  if (it.team === 'human' || it.team === 'zombie' || it.team === 'common') return it.team;
+  const c = ss(it.cat);
+  if (/ゾンビ|zombie|zm|感染/i.test(c)) return 'zombie';
+  if (/共通|both|common/i.test(c)) return 'common';
+  return 'human';
+}
+const TEAM = { human: { l: 'ヒューマン', i: 'ti-shield' }, zombie: { l: 'ゾンビ', i: 'ti-skull' }, common: { l: '共通', i: 'ti-swords' } };
+
+// ================= 通信 =================
+function rest(path) {
+  return fetch(SB_URL + '/rest/v1/' + path, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
+    .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+}
+function fn(action, payload) {
+  const body = Object.assign({}, payload || {}, { action });
+  if (auth.token) body.token = auth.token;
+  return fetch(FN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then((r) => r.json().catch(() => ({})).then((j) => { if (!r.ok || j.error) throw new Error(j.error || 'HTTP ' + r.status); return j; }));
+}
+
+// ================= ログイン =================
+const auth = { token: lsGet('zg_token', null), steamid: null, admin: false, player: null, prefs: null };
+
+function takeTokenFromHash() {
+  const h = location.hash;
+  let m = /zg_token=([a-f0-9]{40,128})/.exec(h);
+  if (m) { auth.token = m[1]; lsSet('zg_token', auth.token); history.replaceState(null, '', location.pathname + location.search + '#/me'); return; }
+  m = /zg_err=(\w+)/.exec(h);
+  if (m) { history.replaceState(null, '', location.pathname + location.search + '#/'); setTimeout(() => toast('Steam ログインに失敗しました (' + m[1] + ')'), 300); }
+}
+function login() { location.href = FN_URL + '?a=login&r=' + encodeURIComponent(location.origin + location.pathname); }
+function logout() {
+  fn('logout').catch(() => {});
+  auth.token = null; auth.steamid = null; auth.admin = false; auth.player = null; auth.prefs = null;
+  lsDel('zg_token'); renderAuth(); toast('ログアウトしました'); location.hash = '#/';
+}
+function loadMe() {
+  if (!auth.token) { renderAuth(); return Promise.resolve(); }
+  return fn('me').then((j) => {
+    if (!j.steamid) { auth.token = null; lsDel('zg_token'); }
+    auth.steamid = j.steamid || null; auth.admin = !!j.admin; auth.player = j.player || null; auth.prefs = j.prefs || null;
+    renderAuth();
+  }).catch(() => renderAuth());
+}
+function myName() { return (auth.player && auth.player.name) || 'プレイヤー'; }
+function renderAuth() {
+  const on = !!auth.steamid;
+  $('loginBtn').classList.toggle('hidden', on);
+  $('meBtn').classList.toggle('hidden', !on);
+  $('adminBtn').classList.toggle('hidden', !auth.admin);
+  if (on) {
+    $('meName').textContent = myName();
+    const av = auth.player && auth.player.avatar;
+    $('meAv').src = av && /^https:/.test(av) ? av : 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#2f3037"/><circle cx="16" cy="13" r="6" fill="#9a9ca5"/><path d="M5 29c2-6 7-8 11-8s9 2 11 8" fill="#9a9ca5"/></svg>');
+  }
+}
+
+// ================= マップデータ =================
+let maps = [], proposals = [];
+const st = {
+  q: '', diffs: new Set(lsGet('zg_fdiff', [])), cats: new Set(lsGet('zg_fcat', [])),
+  sort: lsGet('zg_sort', 'new'), favOnly: false, favs: lsGet('ze_favs', [])
+};
+
+function normMap(r) {
+  const m = r.data && typeof r.data === 'object' ? r.data : {};
+  m.id = r.id;
+  if (!Array.isArray(m.cats) || !m.cats.length) m.cats = DEFAULT_ITEM_CATS.slice();
+  ['items', 'stages', 'bgms', 'tips', 'categories'].forEach((k) => { if (!Array.isArray(m[k])) m[k] = []; });
+  if (!m.status) m.status = 'approved';
+  m.tips = m.tips.map((t) => (typeof t === 'string' ? { text: t } : t || {}));
+  return m;
+}
+// 一覧は軽いビュー (maps_list)。詳細・編集のときだけ全部 (画像込み) を読む
+function normList(r) {
+  return {
+    id: r.id, name: r.name || '', difficulty: r.difficulty || 'normal', theme: r.theme || '', length: r.length || '',
+    status: r.status || 'approved', categories: Array.isArray(r.categories) ? r.categories : [], proposalFor: r.proposalFor || '',
+    proposalForName: r.proposalForName || '', submitter: r.submitter || '', addedAt: r.addedAt || r.updated_at || '', updatedAt: r.updatedAt || '',
+    workshopId: r.workshopId || '', desc: r.desc || '', nStages: r.n_stages | 0, nItems: r.n_items | 0, nTips: r.n_tips | 0, nBgms: r.n_bgms | 0,
+    thumbs: Array.isArray(r.thumbs) ? r.thumbs : []
+  };
+}
+function loadAll() {
+  loading(true);
+  fullCache.clear();
+  return rest('maps_list?select=*').then((rows) => {
+    const all = (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r.id === 'string' && r.id.indexOf('__') !== 0).map(normList);
+    proposals = all.filter((m) => m.proposalFor);
+    maps = all.filter((m) => !m.proposalFor);
+  }).catch((e) => { toast('データを読めませんでした: ' + e.message); }).finally(() => { loading(false); });
+}
+const fullCache = new Map();
+function getFull(id) {
+  if (fullCache.has(id)) return Promise.resolve(fullCache.get(id));
+  loading(true);
+  return rest('maps?select=*&id=eq.' + encodeURIComponent(id)).then((rows) => {
+    const r = Array.isArray(rows) && rows[0];
+    const m = r ? normMap(r) : null;
+    if (m) fullCache.set(id, m);
+    return m;
+  }).finally(() => loading(false));
+}
+const pubMaps = () => maps.filter((m) => m.status !== 'pending');
+const findMap = (id) => maps.find((m) => m.id === id) || proposals.find((m) => m.id === id) || null;
+const isFav = (id) => st.favs.indexOf(id) >= 0;
+function toggleFav(id) {
+  st.favs = isFav(id) ? st.favs.filter((x) => x !== id) : st.favs.concat([id]);
+  lsSet('ze_favs', st.favs);
+}
+
+// ================= 絞り込み (左) =================
+function renderFilters() {
+  const pub = pubMaps();
+  const dn = {}, cn = {};
+  pub.forEach((m) => { dn[m.difficulty] = (dn[m.difficulty] || 0) + 1; m.categories.forEach((c) => { cn[c] = (cn[c] || 0) + 1; }); });
+  $('fDiffList').innerHTML = DIFFS.filter((d) => !d.legacy || dn[d.k]).map((d) =>
+    `<label class="fopt"><input type="checkbox" data-d="${d.k}" ${st.diffs.has(d.k) ? 'checked' : ''}><span class="sw" style="background:${d.c}"></span><span class="t">${d.l}</span><span class="n">${dn[d.k] || 0}</span></label>`).join('');
+  $('fCatList').innerHTML = CATS.map((c) =>
+    `<label class="fopt"><input type="checkbox" data-c="${esc(c.k)}" ${st.cats.has(c.k) ? 'checked' : ''}><span class="t">${esc(c.l)}</span><span class="n">${cn[c.k] || 0}</span></label>`).join('');
+  $('tileDiff').classList.toggle('on', st.sort === 'diff');
+  $('tileFav').classList.toggle('on', st.favOnly);
+}
+function onFilterChange() {
+  lsSet('zg_fdiff', Array.from(st.diffs)); lsSet('zg_fcat', Array.from(st.cats)); lsSet('zg_sort', st.sort);
+  if (route.page !== 'browse') location.hash = '#/'; else renderBrowse();
+  renderFilters();
+}
+
+// ================= 一覧 =================
+function filtered() {
+  const q = st.q.trim().toLowerCase();
+  let list = pubMaps().filter((m) => {
+    if (st.favOnly && !isFav(m.id)) return false;
+    if (st.diffs.size && !st.diffs.has(m.difficulty)) return false;
+    if (st.cats.size && !m.categories.some((c) => st.cats.has(c))) return false;
+    if (q) {
+      const hay = [m.name, m.theme, m.desc, m.categories.join(' '), diffMeta(m.difficulty).l].join(' ').toLowerCase();
+      if (q.split(/\s+/).some((w) => hay.indexOf(w) < 0)) return false;
+    }
+    return true;
+  });
+  const strip = (n) => ss(n).replace(/^ze_/i, '').toLowerCase();
+  if (st.sort === 'name') list.sort((a, b) => strip(a.name).localeCompare(strip(b.name)));
+  else if (st.sort === 'diff') list.sort((a, b) => diffRank(b.difficulty) - diffRank(a.difficulty) || strip(a.name).localeCompare(strip(b.name)));
+  else list.sort((a, b) => ss(b.addedAt || b.updatedAt).localeCompare(ss(a.addedAt || a.updatedAt)));
+  return list;
+}
+function cardHtml(m) {
+  const d = diffMeta(m.difficulty);
+  const imgs = m.thumbs.filter((u) => safeUrl(u)).slice(0, 3);
+  const labels = ['マップ画像', 'ステージ', 'ステージ'];
+  let th = '';
+  for (let i = 0; i < 3; i++) th += imgs[i] ? `<div class="thumb"><img loading="lazy" src="${safeUrl(imgs[i])}" alt=""></div>` : `<div class="thumb empty">${labels[i]}</div>`;
+  const cats = m.categories.map((c) => `<button type="button" class="cat" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+  const sub = [m.theme && m.theme !== '—' ? m.theme : '', m.length && m.length !== '—' ? 'クリア目安 ' + m.length : ''].filter(Boolean).join(' · ') || '—';
+  return `<article class="card" data-id="${esc(m.id)}">
+    <div class="card-head">
+      <span class="mono" style="background:${d.c}">${mono(m.name)}</span>
+      <div class="card-ttl"><a href="#/map/${encodeURIComponent(m.id)}">${esc(m.name)}</a><div>${esc(sub)}</div></div>
+      ${dbadge(m.difficulty)}
+      <button type="button" class="fav ${isFav(m.id) ? 'on' : ''}" data-fav="${esc(m.id)}" aria-label="お気に入り"><i class="ti ${isFav(m.id) ? 'ti-star-filled' : 'ti-star'}"></i></button>
+    </div>
+    <div class="thumbs">${th}</div>
+    <div class="meta">${cats}<span class="m">ステージ ${m.nStages}</span><span class="m">アイテム ${m.nItems}</span><span class="m">Tips ${m.nTips}</span>${m.nBgms ? '<span class="m">BGM</span>' : ''}</div>
+  </article>`;
+}
+function renderBrowse() {
+  const list = filtered();
+  $('browseTitle').textContent = st.favOnly ? 'お気に入り' : 'マップ';
+  $('browseCnt').textContent = list.length + ' 件';
+  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.sort === st.sort));
+  const chips = [];
+  st.diffs.forEach((k) => chips.push(`<button type="button" class="chip" data-rmd="${k}">${esc(diffMeta(k).l)}<i class="ti ti-x"></i></button>`));
+  st.cats.forEach((k) => chips.push(`<button type="button" class="chip" data-rmc="${esc(k)}">${esc(k)}<i class="ti ti-x"></i></button>`));
+  if (st.favOnly) chips.push('<button type="button" class="chip" data-rmf="1">お気に入りだけ<i class="ti ti-x"></i></button>');
+  $('activeChips').innerHTML = chips.join('');
+  $('activeChips').classList.toggle('hidden', !chips.length);
+  if (!ready) { $('mapGrid').innerHTML = '<div class="empty-box" style="grid-column:1/-1"><b>読み込み中…</b></div>'; $('browseCnt').textContent = ''; return; }
+  $('mapGrid').innerHTML = list.length ? list.map(cardHtml).join('')
+    : `<div class="empty-box" style="grid-column:1/-1"><b>${maps.length ? '条件に合うマップがありません' : 'マップがまだありません'}</b>${maps.length ? '絞り込みを外してみてください。' : 'データを読めていない場合は、少し待ってから再読み込みしてください。'}</div>`;
+}
+
+// ================= マップ詳細 =================
+function youtubeId(url) {
+  if (!url) return null;
+  const m = /[?&]v=([\w-]{11})/.exec(url) || /youtu\.be\/([\w-]{11})/.exec(url) || /\/(?:embed|shorts|live)\/([\w-]{11})/.exec(url);
+  return m ? m[1] : null;
+}
+function ytEmbed(url) {
+  const id = youtubeId(url); if (!id) return '';
+  const ts = /[?&]t=(\d+)/.exec(url);
+  return `<div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0${ts ? '&start=' + ts[1] : ''}" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture;web-share" allowfullscreen loading="lazy" title="YouTube"></iframe></div>`;
+}
+function detectService(url) {
+  if (/open\.spotify\.com/.test(url)) return 'spotify';
+  if (/music\.youtube\.com/.test(url)) return 'ytmusic';
+  if (/youtu\.be|youtube\.com/.test(url)) return 'youtube';
+  if (/music\.apple\.com/.test(url)) return 'apple';
+  return url ? 'other' : '';
+}
+const SVC = { spotify: 'Spotify', youtube: 'YouTube', ytmusic: 'YouTube Music', apple: 'Apple Music', other: 'Music' };
+function bgmHtml(b) {
+  const url = ss(b.url), svc = b.service || detectService(url);
+  const timing = b.timing ? `<div class="bgm-timing">▶ ${esc(b.timing)}</div>` : '';
+  if (svc === 'spotify') {
+    const m = /open\.spotify\.com\/(track|album|playlist|artist)\/(\w+)/.exec(url);
+    if (m) return timing + `<div class="bgm-embed"><iframe src="https://open.spotify.com/embed/${m[1]}/${m[2]}" width="100%" height="152" allow="encrypted-media" loading="lazy" title="Spotify"></iframe></div>`;
+  }
+  if (svc === 'youtube' && youtubeId(url)) return timing + ytEmbed(url);
+  if (!safeUrl(url)) return '';
+  const vid = youtubeId(url);
+  const thumb = safeUrl(b.thumb) || (vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : '');
+  return timing + `<a class="bgm-card" href="${safeUrl(url)}" target="_blank" rel="noopener">${thumb ? `<img class="th" src="${thumb}" alt="" referrerpolicy="no-referrer">` : '<span class="th"><i class="ti ti-music"></i></span>'}<span class="in"><span class="t">${esc(b.title || SVC[svc] || 'Music')}</span><span class="a">${esc(b.artist || '')} ${esc(SVC[svc] || '')}</span></span><i class="ti ti-external-link" aria-hidden="true"></i></a>`;
+}
+
+// Tips の書式 (# 見出し / **太字** / `code` / [img:URL] / [yt:URL] / [color:#hex]文字[/color] / :絵文字:)
+let customEmojis = lsGet('ze_cemoji', []);
+function inl(s, imgs, cols) {
+  s = esc(s);
+  s = s.replace(/(^|\s)#([^\s#]+)/g, '$1<span class="tag">#$2</span>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+    .replace(/~~([^~]+)~~/g, '<s>$1</s>')
+    .replace(/__([^_]+)__/g, '<u>$1</u>')
+    .replace(/\x01I(\d+)\x01/g, (_, i) => { const u = safeUrl(imgs[+i]); return u ? `<img class="emoji-inline" src="${u}" alt="">` : ''; })
+    .replace(/\x01C(\d+)\x01/g, (_, i) => { const c = cols[+i]; const col = /^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i.test(c.c) ? c.c : 'inherit'; return `<span style="color:${col}">${esc(c.tx)}</span>`; })
+    .replace(/:([\w぀-ヿ一-鿿]+):/g, (all, name) => { const ce = customEmojis.find((c) => c.name === name); return ce && safeUrl(ce.dataUrl) ? `<img class="emoji-inline" src="${safeUrl(ce.dataUrl)}" alt=":${esc(name)}:">` : all; });
+  return s;
+}
+function mdHtml(txt) {
+  if (!txt) return '';
+  const imgs = [], yts = [], cols = [];
+  const t = ss(txt)
+    .replace(/\[yt:([^\]]+)\]/g, (_, u) => { yts.push(u); return '\x01Y' + (yts.length - 1) + '\x01'; })
+    .replace(/\[img:([^\]]+)\]/g, (_, u) => { imgs.push(u); return '\x01I' + (imgs.length - 1) + '\x01'; })
+    .replace(/\[color:([^\]]+)\]([^\[]*)\[\/color\]/g, (_, c, tx) => { cols.push({ c, tx }); return '\x01C' + (cols.length - 1) + '\x01'; });
+  const out = []; let ul = false, ol = false;
+  const close = () => { if (ul) { out.push('</ul>'); ul = false; } if (ol) { out.push('</ol>'); ol = false; } };
+  t.split('\n').forEach((line) => {
+    let m;
+    if ((m = /^# (.+)/.exec(line))) { close(); out.push('<h1>' + inl(m[1], imgs, cols) + '</h1>'); }
+    else if ((m = /^## (.+)/.exec(line))) { close(); out.push('<h2>' + inl(m[1], imgs, cols) + '</h2>'); }
+    else if ((m = /^[-*] (.*)/.exec(line))) { if (ol) { out.push('</ol>'); ol = false; } if (!ul) { out.push('<ul>'); ul = true; } out.push('<li>' + inl(m[1], imgs, cols) + '</li>'); }
+    else if ((m = /^\d+\. (.*)/.exec(line))) { if (ul) { out.push('</ul>'); ul = false; } if (!ol) { out.push('<ol>'); ol = true; } out.push('<li>' + inl(m[1], imgs, cols) + '</li>'); }
+    else if (!line.trim()) { close(); out.push('<br>'); }
+    else if (/\x01Y\d+\x01/.test(line)) { close(); out.push(line.replace(/\x01Y(\d+)\x01/g, (_, i) => ytEmbed(yts[+i]) || '')); }
+    else { close(); out.push('<p>' + inl(line, imgs, cols) + '</p>'); }
+  });
+  close();
+  return out.join('');
+}
+
+function renderMap(id, isProposal) {
+  const el = $('pgMap');
+  el.innerHTML = '<p class="hint">読み込み中…</p>';
+  const want = location.hash;
+  getFull(id).then((m) => { if (location.hash === want) drawMap(m, isProposal); }).catch((e) => { el.innerHTML = '<div class="empty-box"><b>読み込めませんでした</b>' + esc(e.message) + '</div>'; });
+}
+function drawMap(m, isProposal) {
+  const el = $('pgMap');
+  if (!m) { el.innerHTML = '<button class="back" type="button" onclick="location.hash=\'#/\'"><i class="ti ti-arrow-left"></i>一覧へ</button><div class="empty-box"><b>マップが見つかりません</b>削除されたか、URL が違います。</div>'; return; }
+  const d = diffMeta(m.difficulty), dr = Math.max(0, DIFFS.filter((x) => !x.legacy).findIndex((x) => x.k === m.difficulty));
+  const bar = DIFFS.filter((x) => !x.legacy).map((x, i) => `<span style="${i <= dr && diffRank(m.difficulty) >= 0 ? 'background:' + d.c : ''}"></span>`).join('');
+  const img = safeUrl(m.imageUrl) ? `<img src="${safeUrl(m.imageUrl)}" alt="">` : '';
+  const ws = /^\d{6,12}$/.test(ss(m.workshopId)) ? `<a class="btn sm" href="https://steamcommunity.com/sharedfiles/filedetails/?id=${m.workshopId}" target="_blank" rel="noopener"><i class="ti ti-brand-steam"></i>ワークショップ</a>` : '';
+  const toc = [['ov', '概要']];
+  let body = '';
+  if (youtubeId(m.videoUrl)) { toc.push(['vid', '動画']); body += `<h2 class="sec" id="sec-vid"><i class="ti ti-brand-youtube"></i>動画</h2>` + ytEmbed(m.videoUrl); }
+  if (m.stages.length) {
+    toc.push(['st', 'ステージ']);
+    body += `<h2 class="sec" id="sec-st"><i class="ti ti-stairs"></i>ステージ</h2>`;
+    if (m.stages.length > 1) body += '<div class="stage-tabs" role="tablist">' + m.stages.map((s, i) => `<button type="button" class="${i ? '' : 'on'}" data-stage="${i}">${esc(s.name || 'Stage ' + (i + 1))}</button>`).join('') + '</div>';
+    body += m.stages.map((s, i) => `<div class="stage ${i ? 'hidden' : ''}" id="stage_${i}">${safeUrl(s.imageUrl) ? `<img src="${safeUrl(s.imageUrl)}" alt="">` : '<div class="noimg">画像なし</div>'}${s.caption ? `<div class="cap">${esc(s.caption)}</div>` : ''}</div>`).join('');
+  }
+  if (m.items.length) {
+    toc.push(['it', 'アイテム']);
+    body += `<h2 class="sec" id="sec-it"><i class="ti ti-box"></i>アイテム</h2>`;
+    ['human', 'zombie', 'common'].forEach((tk) => {
+      const arr = m.items.map((it, ii) => ({ it, ii })).filter((o) => itemTeam(o.it) === tk);
+      if (!arr.length) return;
+      body += `<div class="team-head ${tk}"><i class="ti ${TEAM[tk].i}"></i>${TEAM[tk].l}<span class="n">${arr.length}</span></div><div class="items">`;
+      body += arr.map((o) => {
+        const first = (o.it.images && o.it.images[0]) || o.it.imageUrl;
+        return `<button type="button" class="item" data-ii="${o.ii}"><div class="ph">${safeUrl(first) ? `<img src="${safeUrl(first)}" alt="" loading="lazy">` : '<i class="ti ti-box"></i>'}</div><div class="nm">${esc(o.it.name)}</div><div class="tg">${esc(o.it.cat || 'その他')}</div></button>`;
+      }).join('') + '</div>';
+    });
+  }
+  if (m.tips.length) {
+    toc.push(['tp', 'Tips']);
+    body += `<h2 class="sec" id="sec-tp"><i class="ti ti-bulb"></i>Tips</h2><div class="tips">` + m.tips.map((t, i) => {
+      const style = (t.fontSize ? `font-size:${Math.min(24, Math.max(10, t.fontSize | 0))}px;` : '') + (/^#[0-9a-f]{3,8}$/i.test(t.textColor || '') ? `color:${t.textColor};` : '');
+      return `<div class="tip"><div class="tip-b"><span class="tip-n">${String(i + 1).padStart(2, '0')}</span><div class="ttext" style="${style}">${mdHtml(t.text)}</div></div>${safeUrl(t.imageUrl) ? `<img class="timg" src="${safeUrl(t.imageUrl)}" alt="">` : ''}</div>`;
+    }).join('') + '</div>';
+  }
+  if (m.bgms.length) { toc.push(['bgm', 'BGM']); body += `<h2 class="sec" id="sec-bgm"><i class="ti ti-music"></i>BGM</h2><div class="bgm-list">` + m.bgms.map(bgmHtml).join('') + '</div>'; }
+
+  let actions;
+  if (isProposal) {
+    actions = `<div class="ebanner" style="margin-top:20px">「${esc(m.proposalForName || m.proposalFor)}」への編集提案のプレビューです${m.submitter ? ' (申請: ' + esc(m.submitter) + ')' : ''}</div>
+      <div class="actions"><button class="btn danger" type="button" data-act="rejectProp">却下</button><button class="btn acc" type="button" data-act="approveProp">この内容で反映</button></div>`;
+  } else {
+    actions = `<div class="actions"><button class="btn" type="button" data-act="discord"><i class="ti ti-brand-discord"></i>Discord に共有</button><button class="btn" type="button" data-act="copy"><i class="ti ti-link"></i>URL をコピー</button><a class="btn acc" href="#/edit/${encodeURIComponent(m.id)}"><i class="ti ti-pencil"></i>${auth.admin ? '編集' : '編集を提案'}</a>${auth.admin ? '<button class="btn danger" type="button" data-act="delete"><i class="ti ti-trash"></i>削除</button>' : ''}</div>`;
+  }
+  el.innerHTML = `<button class="back" type="button" data-act="back"><i class="ti ti-arrow-left"></i>一覧へ</button>
+    <div class="panel">
+      <div class="d-top" id="sec-ov">
+        <div class="d-info">
+          <div class="d-name">${esc(m.name)}</div>
+          <div class="d-badges">${dbadge(m.difficulty)}${m.categories.map((c) => `<a class="chip" href="#/" data-cat="${esc(c)}">${esc(c)}</a>`).join('')}${m.length && m.length !== '—' ? `<span class="num" style="font-size:13px"><i class="ti ti-clock"></i> ${esc(m.length)}</span>` : ''}${m.theme && m.theme !== '—' ? `<span style="font-size:13px;color:var(--mut)">${esc(m.theme)}</span>` : ''}${ws}</div>
+          ${diffRank(m.difficulty) >= 0 && !d.legacy ? `<div class="dbar">${bar}</div>` : ''}
+          <div class="d-desc">${esc(m.desc || '')}</div>
+          ${toc.length > 1 ? '<div class="toc">' + toc.map((t) => `<button type="button" data-jump="sec-${t[0]}">${t[1]}</button>`).join('') + '</div>' : ''}
+        </div>
+        ${img ? `<div class="d-img">${img}</div>` : ''}
+      </div>
+      ${body}
+      ${actions}
+    </div>`;
+  el.onclick = (e) => {
+    const t = e.target.closest('[data-act],[data-stage],[data-ii],[data-jump],[data-cat]');
+    if (!t) return;
+    if (t.dataset.jump) { const s = $(t.dataset.jump); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (t.dataset.cat) { e.preventDefault(); st.cats = new Set([t.dataset.cat]); st.diffs.clear(); st.favOnly = false; onFilterChange(); return; }
+    if (t.dataset.stage != null) { el.querySelectorAll('[data-stage]').forEach((b) => b.classList.toggle('on', b === t)); m.stages.forEach((_, i) => $('stage_' + i).classList.toggle('hidden', i !== +t.dataset.stage)); return; }
+    if (t.dataset.ii != null) { openItem(m.items[+t.dataset.ii]); return; }
+    const a = t.dataset.act;
+    if (a === 'back') { if (history.length > 1 && route.prev) history.back(); else location.hash = '#/'; }
+    else if (a === 'discord') openDiscord(m);
+    else if (a === 'copy') copyText(location.href, 'URL をコピーしました');
+    else if (a === 'delete') deleteMapUi(m);
+    else if (a === 'approveProp') approveProposal(m.id);
+    else if (a === 'rejectProp') rejectProposal(m.id);
+  };
+}
+function copyText(t, msg) { navigator.clipboard.writeText(t).then(() => toast(msg || 'コピーしました')).catch(() => toast('コピーできませんでした')); }
+function openItem(it) {
+  if (!it) return;
+  const imgs = (it.images && it.images.length ? it.images : (it.imageUrl ? [it.imageUrl] : [])).filter((u) => safeUrl(u));
+  let pg = 0;
+  const draw = () => {
+    $('iModalImg').innerHTML = imgs.length ? `<img src="${safeUrl(imgs[pg])}" alt="">` : '<i class="ti ti-box"></i>';
+    const p = $('iModalPager');
+    p.classList.toggle('hidden', imgs.length < 2);
+    p.innerHTML = `<button type="button" aria-label="前" ${pg ? '' : 'disabled'} data-pg="-1"><i class="ti ti-chevron-left"></i></button><span class="num">${pg + 1} / ${imgs.length}</span><button type="button" aria-label="次" ${pg < imgs.length - 1 ? '' : 'disabled'} data-pg="1"><i class="ti ti-chevron-right"></i></button>`;
+  };
+  $('iModalPager').onclick = (e) => { const b = e.target.closest('[data-pg]'); if (!b) return; pg = Math.max(0, Math.min(imgs.length - 1, pg + +b.dataset.pg)); draw(); };
+  draw();
+  $('iModalName').textContent = it.name || '';
+  const tk = itemTeam(it);
+  $('iModalCat').innerHTML = `<i class="ti ${TEAM[tk].i}"></i> ${TEAM[tk].l}　${esc(it.cat || '')}`;
+  $('iModalDesc').textContent = it.desc || '(説明なし)';
+  let sh = '';
+  if (ss(it.duration).trim()) sh += `<div class="istat"><div class="k">効果時間</div><div class="v">${esc(it.duration)}</div></div>`;
+  if (ss(it.cooldown).trim()) sh += `<div class="istat"><div class="k">クールダウン</div><div class="v">${esc(it.cooldown)}</div></div>`;
+  $('iModalStats').innerHTML = sh;
+  openModal('itemModal');
+}
+function buildDiscordTxt(m) {
+  const L = ['**' + m.name + '** `[' + diffMeta(m.difficulty).l + ']`', ''];
+  if (m.categories.length) L.push('カテゴリ: ' + m.categories.join(' / '));
+  if (m.theme && m.theme !== '—') L.push('テーマ: ' + m.theme);
+  if (m.length && m.length !== '—') L.push('クリア目安: ' + m.length);
+  if (m.desc) L.push('', '> ' + m.desc);
+  if (m.stages.length) { L.push('', '**ステージ**'); m.stages.forEach((s, i) => L.push((i + 1) + '. ' + (s.name || 'Stage ' + (i + 1)))); }
+  if (m.items.length) { L.push('', '**アイテム**'); m.items.forEach((it) => L.push('• [' + (it.cat || 'その他') + '] ' + it.name + (it.desc ? ': ' + it.desc : ''))); }
+  L.push('', location.origin + location.pathname + '#/map/' + encodeURIComponent(m.id));
+  return L.join('\n');
+}
+function openDiscord(m) { $('discordCopy').textContent = buildDiscordTxt(m); openModal('discordModal'); }
+
+// ================= 保存 / 削除 / 承認 =================
+function saveRow(obj) {
+  loading(true);
+  const data = Object.assign({}, obj);
+  return fn('saveMap', { row: { id: obj.id, data } }).finally(() => loading(false));
+}
+function deleteMapUi(m) {
+  if (!auth.admin) { toast('削除は管理者だけです'); return; }
+  if (!confirm('「' + m.name + '」を削除しますか？')) return;
+  loading(true);
+  fn('deleteMap', { id: m.id }).then(() => { maps = maps.filter((x) => x.id !== m.id); toast('削除しました'); location.hash = '#/'; })
+    .catch((e) => toast('削除できませんでした: ' + e.message)).finally(() => loading(false));
+}
+function approvePending(id) {
+  getFull(id).then((m) => {
+    if (!m) throw new Error('見つかりません');
+    return saveRow(Object.assign({}, m, { status: 'approved' }));
+  }).then(() => { toast('承認しました'); return loadAll(); }).then(renderAdmin).catch((e) => toast('承認できませんでした: ' + e.message));
+}
+function rejectPending(id) {
+  if (!confirm('この申請を削除しますか？')) return;
+  loading(true);
+  fn('deleteMap', { id }).then(() => { toast('削除しました'); return loadAll(); }).then(renderAdmin).catch((e) => toast(e.message)).finally(() => loading(false));
+}
+function approveProposal(id) {
+  getFull(id).then((p) => { if (p) approveProposal2(p); }).catch((e) => toast(e.message));
+}
+function approveProposal2(p) {
+  const old = maps.find((x) => x.id === p.proposalFor);
+  if (!old && !confirm('元のマップが見つかりません。新しいマップとして公開しますか？')) return;
+  const merged = Object.assign({}, p, { id: old ? old.id : p.proposalFor || 'map_' + Date.now(), status: 'approved', stars: old ? old.stars || 3 : 3, addedAt: old ? old.addedAt : new Date().toISOString(), updatedAt: new Date().toISOString() });
+  delete merged.proposalFor; delete merged.proposalForName;
+  saveRow(merged).then(() => fn('deleteMap', { id: p.id })).then(() => { toast('編集を反映しました'); return loadAll(); })
+    .then(() => { renderAdmin(); location.hash = '#/map/' + encodeURIComponent(merged.id); }).catch((e) => toast('反映できませんでした: ' + e.message));
+}
+function rejectProposal(id) {
+  if (!confirm('この編集提案を却下しますか？ (元のマップはそのまま)')) return;
+  fn('deleteMap', { id }).then(() => { toast('却下しました'); return loadAll(); }).then(() => { renderAdmin(); location.hash = '#/'; }).catch((e) => toast(e.message));
+}
+function renderAdmin() {
+  const pend = maps.filter((m) => m.status === 'pending');
+  let h = '';
+  h += pend.map((m) => `<div class="pend"><b>${esc(m.name)}</b><div class="mt">新しいマップ · ${esc(diffMeta(m.difficulty).l)}${m.submitter ? ' · ' + esc(m.submitter) : ''}${m.workshopId ? ' · WS ' + esc(m.workshopId) : ''}</div><div class="bt"><button class="btn sm acc" type="button" data-ap="${esc(m.id)}">承認</button><a class="btn sm" href="#/map/${encodeURIComponent(m.id)}" data-closeadmin="1">見る</a><a class="btn sm" href="#/edit/${encodeURIComponent(m.id)}" data-closeadmin="1">編集</a><button class="btn sm danger" type="button" data-rj="${esc(m.id)}">削除</button></div></div>`).join('');
+  h += proposals.map((p) => `<div class="pend"><b>${esc(p.name)}</b><div class="mt">編集提案 → ${esc(p.proposalForName || p.proposalFor)}${findMap(p.proposalFor) ? '' : ' (元のマップは削除済み)'}${p.submitter ? ' · ' + esc(p.submitter) : ''}</div><div class="bt"><button class="btn sm acc" type="button" data-pap="${esc(p.id)}">反映</button><a class="btn sm" href="#/proposal/${encodeURIComponent(p.id)}" data-closeadmin="1">内容を見る</a><button class="btn sm danger" type="button" data-prj="${esc(p.id)}">却下</button></div></div>`).join('');
+  $('adminList').innerHTML = h || '<p class="hint">承認待ちの申請・編集提案はありません。</p>';
+}
+
+// ================= 追加 / 編集フォーム =================
+let editId = null, imgMode = 'file', imgPending = '';
+let tipItems = [], itemItems = [], stageItems = [], bgmItems = [], mapCats = DEFAULT_ITEM_CATS.slice();
+
+function readFile(file, max, cb) {
+  if (!file) return;
+  if (!/^image\//.test(file.type)) { toast('画像ファイルを選んでください'); return; }
+  if (file.size > max) { toast(Math.round(max / 1024 / 1024 * 10) / 10 + 'MB までです'); return; }
+  const r = new FileReader(); r.onload = (ev) => cb(ev.target.result); r.readAsDataURL(file);
+}
+function setImgMode(mode) {
+  imgMode = mode;
+  $('imgFileSec').classList.toggle('hidden', mode !== 'file'); $('imgUrlSec').classList.toggle('hidden', mode !== 'url');
+  $('imgTogFile').classList.toggle('on', mode === 'file'); $('imgTogUrl').classList.toggle('on', mode === 'url');
+}
+function showImgFilePrev(src) {
+  const fp = $('imgFilePrev'); fp.classList.remove('hidden');
+  fp.innerHTML = `<img class="tip-iprev" src="${safeUrl(src)}" alt=""><button class="x-btn" type="button" id="rmImg" style="margin-top:6px">× 画像を外す</button>`;
+  $('rmImg').onclick = () => { imgPending = ''; fp.classList.add('hidden'); $('imgFileInp').value = ''; };
+}
+function fillDiffSelect(cur) {
+  $('fDiff').innerHTML = DIFFS.filter((d) => !d.legacy || d.k === cur).map((d) => `<option value="${d.k}">${d.l}</option>`).join('');
+  $('fDiff').value = DIFFS.some((d) => d.k === cur) ? cur : 'normal';
+}
+function fillCatPick(sel) {
+  $('fCats').innerHTML = CATS.map((c) => `<label><input type="checkbox" value="${esc(c.k)}" ${sel.indexOf(c.k) >= 0 ? 'checked' : ''}>${esc(c.l)}</label>`).join('');
+}
+
+function buildStageEditor() {
+  const el = $('stageEditor');
+  el.innerHTML = stageItems.map((sg, i) => `<div class="ecard"><div class="ecard-h"><span class="lbl">STAGE ${i + 1}</span><button class="x-btn" type="button" data-del="${i}">× 削除</button></div><div class="ecard-b">
+    <input class="fi" data-f="name" data-i="${i}" placeholder="ステージ名" value="${esc(sg.name)}">
+    <textarea class="fta" data-f="caption" data-i="${i}" placeholder="解説" style="min-height:60px">${esc(sg.caption)}</textarea>
+    <div class="togrow">${['file', 'url', 'none'].map((md) => `<button class="tog ${sg.imgMode === md ? 'on' : ''}" type="button" data-mode="${md}" data-i="${i}">${{ file: 'ファイル', url: 'URL', none: 'なし' }[md]}</button>`).join('')}</div>
+    ${sg.imgMode === 'file' ? `<div class="tip-iarea"><input type="file" accept="image/*" data-file="${i}" aria-label="俯瞰図"><div class="dz-lbl">俯瞰図 (3MB まで)</div></div>` : ''}
+    ${sg.imgMode === 'url' ? `<input class="urlfield" data-f="imageUrl" data-i="${i}" placeholder="https://..." value="${esc(sg.imageUrl)}">` : ''}
+    ${sg.imgMode !== 'none' && safeUrl(sg.imageUrl) ? `<img class="tip-iprev" src="${safeUrl(sg.imageUrl)}" alt="">` : ''}
+  </div></div>`).join('');
+  el.oninput = (e) => { const t = e.target; if (t.dataset.f) stageItems[+t.dataset.i][t.dataset.f] = t.value; };
+  el.onchange = (e) => { const t = e.target; if (t.dataset.file != null) readFile(t.files[0], 3 << 20, (u) => { stageItems[+t.dataset.file].imageUrl = u; buildStageEditor(); }); else if (t.dataset.f === 'imageUrl') buildStageEditor(); };
+  el.onclick = (e) => { const t = e.target.closest('button'); if (!t) return; if (t.dataset.del != null) { stageItems.splice(+t.dataset.del, 1); buildStageEditor(); } else if (t.dataset.mode) { stageItems[+t.dataset.i].imgMode = t.dataset.mode; buildStageEditor(); } };
+}
+function buildCatBox() {
+  $('catBox').innerHTML = `<div class="flabel" style="margin:0">アイテムの分類 (名前を押すと変更 / × で削除)</div><div class="cat-tags" id="catTags"></div><div class="frow"><input class="fi" id="catInp" placeholder="新しい分類"><button class="btn" type="button" id="catAdd">追加</button></div>`;
+  buildCatTags();
+  $('catAdd').onclick = () => { const v = $('catInp').value.trim(); if (!v) return; if (mapCats.indexOf(v) >= 0) { toast('もうあります'); return; } mapCats.push(v); $('catInp').value = ''; buildCatTags(); buildItemEditor(); };
+  $('catInp').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('catAdd').click(); } };
+}
+function buildCatTags() {
+  const el = $('catTags');
+  el.innerHTML = mapCats.map((c, i) => `<div class="cat-tag"><span contenteditable="true" data-ci="${i}" spellcheck="false">${esc(c)}</span><button class="cat-del" type="button" data-cd="${i}" aria-label="削除">×</button></div>`).join('');
+  el.onclick = (e) => { const b = e.target.closest('[data-cd]'); if (!b) return; const rm = mapCats.splice(+b.dataset.cd, 1)[0]; itemItems.forEach((it) => { if (it.cat === rm) it.cat = mapCats[0] || 'その他'; }); buildCatTags(); buildItemEditor(); };
+  el.onfocusout = (e) => { const s = e.target.closest('[data-ci]'); if (!s) return; const i = +s.dataset.ci, n = s.textContent.trim(); if (!n) { s.textContent = mapCats[i]; return; } const old = mapCats[i]; mapCats[i] = n; itemItems.forEach((it) => { if (it.cat === old) it.cat = n; }); buildItemEditor(); };
+}
+function buildItemEditor() {
+  const el = $('itemEditor');
+  const opts = (cur) => mapCats.concat(mapCats.indexOf(cur) < 0 && cur ? [cur] : []).map((c) => `<option value="${esc(c)}" ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  el.innerHTML = itemItems.map((it, i) => `<div class="ecard"><div class="ecard-h"><span class="lbl">ITEM ${i + 1}</span><button class="x-btn" type="button" data-del="${i}">× 削除</button></div><div class="ecard-b">
+    <div class="frow"><input class="fi" data-f="name" data-i="${i}" placeholder="アイテム名" value="${esc(it.name)}">
+      <select class="fsel" data-f="team" data-i="${i}" aria-label="陣営">${['human', 'zombie', 'common'].map((t) => `<option value="${t}" ${itemTeam(it) === t ? 'selected' : ''}>${TEAM[t].l}</option>`).join('')}</select>
+      <select class="fsel" data-f="cat" data-i="${i}" aria-label="分類">${opts(it.cat)}</select></div>
+    <textarea class="fta" data-f="desc" data-i="${i}" placeholder="効果" style="min-height:60px">${esc(it.desc)}</textarea>
+    <div class="frow"><input class="fi" data-f="duration" data-i="${i}" placeholder="効果時間 (例: 5秒)" value="${esc(it.duration)}"><input class="fi" data-f="cooldown" data-i="${i}" placeholder="クールダウン (例: 60秒)" value="${esc(it.cooldown)}"></div>
+    <div class="flabel">画像 / GIF (${it.images.length} 枚)</div>
+    <div class="imgs">${it.images.map((u, gi) => `<div class="im"><img src="${safeUrl(u)}" alt=""><button type="button" data-imdel="${i}:${gi}" aria-label="削除">×</button></div>`).join('')}</div>
+    <div class="frow"><label class="btn sm">ファイル<input type="file" accept="image/*" data-file="${i}" hidden></label><input class="fi" id="itUrl_${i}" placeholder="URL で追加" style="height:32px"><button class="btn sm" type="button" data-addurl="${i}">追加</button></div>
+  </div></div>`).join('');
+  el.oninput = (e) => { const t = e.target; if (t.dataset.f) itemItems[+t.dataset.i][t.dataset.f] = t.value; };
+  el.onchange = (e) => { const t = e.target; if (t.dataset.file != null) readFile(t.files[0], 3 << 20, (u) => { itemItems[+t.dataset.file].images.push(u); buildItemEditor(); }); };
+  el.onclick = (e) => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.del != null) { itemItems.splice(+t.dataset.del, 1); buildItemEditor(); }
+    else if (t.dataset.imdel) { const [i, gi] = t.dataset.imdel.split(':').map(Number); itemItems[i].images.splice(gi, 1); buildItemEditor(); }
+    else if (t.dataset.addurl != null) { const i = +t.dataset.addurl, u = $('itUrl_' + i).value.trim(); if (!safeUrl(u)) { toast('https:// で始まる URL を入れてください'); return; } itemItems[i].images.push(u); buildItemEditor(); }
+  };
+}
+function buildBgmEditor() {
+  const el = $('bgmEditor');
+  el.innerHTML = bgmItems.map((b, i) => `<div class="ecard"><div class="ecard-h"><span class="lbl">BGM ${i + 1}${b.url ? ' · ' + esc(SVC[detectService(b.url)] || '') : ''}</span><button class="x-btn" type="button" data-del="${i}">× 削除</button></div><div class="ecard-b">
+    <input class="urlfield" data-f="url" data-i="${i}" placeholder="Spotify / YouTube Music などの URL" value="${esc(b.url)}">
+    <div class="frow"><input class="fi" data-f="title" data-i="${i}" placeholder="曲名 (任意)" value="${esc(b.title)}"><input class="fi" data-f="artist" data-i="${i}" placeholder="アーティスト (任意)" value="${esc(b.artist)}"></div>
+    <input class="urlfield" data-f="timing" data-i="${i}" placeholder="流れるところ (例: ボス戦)" value="${esc(b.timing)}">
+    <div class="frow"><label class="btn sm">サムネイル<input type="file" accept="image/*" data-file="${i}" hidden></label><input class="urlfield" data-f="thumb" data-i="${i}" placeholder="サムネイル URL (任意)" value="${esc(/^https?:/.test(b.thumb || '') ? b.thumb : '')}" style="flex:1"></div>
+    <div>${b.url ? bgmHtml(b) : ''}</div>
+  </div></div>`).join('');
+  el.oninput = (e) => { const t = e.target; if (t.dataset.f) { bgmItems[+t.dataset.i][t.dataset.f] = t.value; if (t.dataset.f === 'url') bgmItems[+t.dataset.i].service = detectService(t.value); } };
+  el.onchange = (e) => { const t = e.target; if (t.dataset.file != null) readFile(t.files[0], 2 << 20, (u) => { bgmItems[+t.dataset.file].thumb = u; buildBgmEditor(); }); else if (t.dataset.f === 'url' || t.dataset.f === 'thumb') buildBgmEditor(); };
+  el.onclick = (e) => { const t = e.target.closest('[data-del]'); if (t) { bgmItems.splice(+t.dataset.del, 1); buildBgmEditor(); } };
+}
+function insertAt(ta, text) { const s = ta.selectionStart, e = ta.selectionEnd; ta.value = ta.value.slice(0, s) + text + ta.value.slice(e); ta.selectionStart = ta.selectionEnd = s + text.length; ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+function buildTipEditor() {
+  const el = $('tipEditor');
+  el.innerHTML = tipItems.map((t, i) => `<div class="ecard"><div class="ecard-h"><span class="lbl">TIP ${i + 1}</span><button class="x-btn" type="button" data-del="${i}">× 削除</button></div>
+    <div class="rte-tb">
+      <button class="rte-b" type="button" data-cmd="bold" data-i="${i}" title="太字"><b>B</b></button><button class="rte-b" type="button" data-cmd="italic" data-i="${i}" title="斜体"><i>I</i></button><button class="rte-b" type="button" data-cmd="strike" data-i="${i}" title="取り消し"><s>S</s></button>
+      <span class="rte-sep"></span><button class="rte-b" type="button" data-cmd="ul" data-i="${i}" title="箇条書き"><i class="ti ti-list"></i></button><button class="rte-b" type="button" data-cmd="ol" data-i="${i}" title="番号"><i class="ti ti-list-numbers"></i></button>
+      <span class="rte-sep"></span><button class="rte-b" type="button" data-cmd="code" data-i="${i}" title="コード"><i class="ti ti-code"></i></button><button class="rte-b" type="button" data-cmd="h1" data-i="${i}">H1</button><button class="rte-b" type="button" data-cmd="h2" data-i="${i}">H2</button><button class="rte-b" type="button" data-cmd="tag" data-i="${i}">#</button>
+      <span class="rte-sep"></span><span class="cwrap"><span class="cswatch" data-cp="${i}" style="background:${/^#[0-9a-f]{3,8}$/i.test(t.textColor || '') ? t.textColor : '#f2f2f3'}" title="文字色" role="button" tabindex="0"></span><span class="cpanel" id="cp_${i}"></span></span>
+      <button class="rte-b" type="button" data-emj="${i}" title="絵文字 / 画像"><i class="ti ti-mood-smile"></i></button>
+      <span class="rte-sep"></span>
+      <select class="rte-sel" data-fs="${i}" aria-label="文字の大きさ">${[11, 12, 13, 14, 15, 16, 18, 20, 24].map((s) => `<option value="${s}" ${(t.fontSize || 13) === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+    </div>
+    <textarea class="rte-ta" data-ta="${i}" placeholder="# 見出し  **太字**  \`コード\`  - 箇条書き  #タグ">${esc(t.text)}</textarea>
+    <div class="emj" id="emj_${i}"></div>
+    <div class="rte-prev ttext" id="tpv_${i}">${mdHtml(t.text)}</div>
+    <div class="ecard-b">
+      <div class="togrow">${['file', 'url', 'none'].map((md) => `<button class="tog ${(t.imgMode || 'none') === md ? 'on' : ''}" type="button" data-mode="${md}" data-i="${i}">${{ file: '画像ファイル', url: '画像 URL', none: '画像なし' }[md]}</button>`).join('')}</div>
+      ${t.imgMode === 'file' ? `<div class="tip-iarea"><input type="file" accept="image/*" data-file="${i}" aria-label="画像"><div class="dz-lbl">画像 / GIF (3MB まで)</div></div>` : ''}
+      ${t.imgMode === 'url' ? `<input class="urlfield" data-f="imageUrl" data-i="${i}" placeholder="https://..." value="${esc(t.imageUrl)}">` : ''}
+      ${t.imgMode !== 'none' && safeUrl(t.imageUrl) ? `<img class="tip-iprev" src="${safeUrl(t.imageUrl)}" alt="">` : ''}
+    </div></div>`).join('');
+  el.oninput = (e) => {
+    const t = e.target;
+    if (t.dataset.ta != null) { const i = +t.dataset.ta; tipItems[i].text = t.value; $('tpv_' + i).innerHTML = mdHtml(t.value); }
+    else if (t.dataset.f) tipItems[+t.dataset.i][t.dataset.f] = t.value;
+  };
+  el.onchange = (e) => {
+    const t = e.target;
+    if (t.dataset.fs != null) tipItems[+t.dataset.fs].fontSize = +t.value;
+    else if (t.dataset.file != null) readFile(t.files[0], 3 << 20, (u) => { tipItems[+t.dataset.file].imageUrl = u; buildTipEditor(); });
+    else if (t.dataset.f === 'imageUrl') buildTipEditor();
+  };
+  el.onclick = (e) => {
+    const sw = e.target.closest('[data-cp]');
+    if (sw) { e.stopPropagation(); const i = +sw.dataset.cp, p = $('cp_' + i); if (!p.innerHTML) buildColorPanel(p, i); p.classList.toggle('open'); return; }
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.del != null) { tipItems.splice(+t.dataset.del, 1); buildTipEditor(); return; }
+    if (t.dataset.mode) { tipItems[+t.dataset.i].imgMode = t.dataset.mode; buildTipEditor(); return; }
+    if (t.dataset.emj != null) { e.stopPropagation(); const i = +t.dataset.emj, p = $('emj_' + i); buildEmojiPicker(p, i); p.classList.toggle('open'); return; }
+    if (t.dataset.cmd) {
+      const i = +t.dataset.i, ta = el.querySelector(`[data-ta="${i}"]`), sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+      const map = { h1: '# ' + (sel || '見出し'), h2: '## ' + (sel || '小見出し'), bold: '**' + (sel || '太字') + '**', italic: '*' + (sel || '斜体') + '*', strike: '~~' + (sel || '取り消し') + '~~', code: '`' + (sel || 'code') + '`', ul: '\n- ' + (sel || '項目'), ol: '\n1. ' + (sel || '項目'), tag: '#' + (sel || 'タグ') };
+      insertAt(ta, map[t.dataset.cmd]);
+    }
+  };
+}
+function buildColorPanel(p, i) {
+  p.innerHTML = `<div class="cgrid">${PRESET_COLORS.map((c) => `<div style="background:${c}" data-col="${c}" title="${c}"></div>`).join('')}</div><div class="crow"><input type="color" aria-label="色"><input type="text" placeholder="#ffffff" maxlength="7" aria-label="色コード"><button class="btn sm" type="button">適用</button></div>`;
+  const apply = (col) => {
+    if (!/^#[0-9a-f]{3,8}$/i.test(col)) return;
+    const ta = $('tipEditor').querySelector(`[data-ta="${i}"]`), s = ta.selectionStart, e = ta.selectionEnd, sel = ta.value.slice(s, e);
+    if (sel) insertAt(ta, '[color:' + col + ']' + sel + '[/color]');
+    else { tipItems[i].textColor = col; buildTipEditor(); }
+    p.classList.remove('open');
+  };
+  p.onclick = (e) => {
+    e.stopPropagation();
+    const c = e.target.closest('[data-col]'); if (c) { apply(c.dataset.col); return; }
+    if (e.target.closest('button')) apply(p.querySelector('input[type=text]').value.trim() || p.querySelector('input[type=color]').value);
+  };
+  p.querySelector('input[type=color]').oninput = (e) => { p.querySelector('input[type=text]').value = e.target.value; };
+}
+function buildEmojiPicker(p, i) {
+  const tabs = Object.keys(EMOJIS).concat(customEmojis.length ? ['カスタム'] : []);
+  let cur = p.dataset.tab || tabs[0];
+  const draw = () => {
+    p.dataset.tab = cur;
+    const cells = cur === 'カスタム' ? customEmojis.map((c, ci) => `<button type="button" data-ce="${ci}"><img src="${safeUrl(c.dataUrl)}" alt="${esc(c.name)}"></button>`).join('')
+      : EMOJIS[cur].map((em) => `<button type="button" data-em="${em}">${em}</button>`).join('');
+    p.innerHTML = `<div class="emj-tabs">${tabs.map((t) => `<button type="button" class="${t === cur ? 'on' : ''}" data-tab="${t}">${t}</button>`).join('')}<button type="button" data-addce="1">＋追加</button></div><div class="emj-grid">${cells}</div><div class="crow"><input type="text" placeholder="画像 / GIF / YouTube の URL" aria-label="URL"><button class="btn sm" type="button" data-ins="1">挿入</button></div>`;
+  };
+  draw();
+  p.onclick = (e) => {
+    e.stopPropagation();
+    const b = e.target.closest('button'); if (!b) return;
+    const ta = $('tipEditor').querySelector(`[data-ta="${i}"]`);
+    if (b.dataset.tab) { cur = b.dataset.tab; draw(); }
+    else if (b.dataset.em) { insertAt(ta, b.dataset.em); p.classList.remove('open'); }
+    else if (b.dataset.ce != null) { insertAt(ta, ':' + customEmojis[+b.dataset.ce].name + ':'); p.classList.remove('open'); }
+    else if (b.dataset.ins) { const u = p.querySelector('input').value.trim(); if (!safeUrl(u)) return; insertAt(ta, youtubeId(u) ? '[yt:' + u + ']' : '[img:' + u + ']'); p.classList.remove('open'); }
+    else if (b.dataset.addce) { p.classList.remove('open'); openCe(() => { cur = 'カスタム'; }); }
+  };
+}
+let ceDone = null, ceData = '';
+function openCe(cb) { ceDone = cb; ceData = ''; $('cePrev').classList.add('hidden'); $('ceLbl').classList.remove('hidden'); $('ceFileInp').value = ''; $('ceName').value = ''; openModal('ceModal'); }
+
+function resetForm() {
+  editId = null; editFull = null; imgPending = '';
+  ['fName', 'fTheme', 'fLen', 'fWs', 'fDesc', 'imgUrlInp', 'videoUrlInp'].forEach((id) => { $(id).value = ''; });
+  fillDiffSelect('normal'); fillCatPick([]);
+  $('imgFilePrev').classList.add('hidden'); $('imgUrlPrev').innerHTML = ''; $('imgFileInp').value = ''; $('videoPrev').innerHTML = '';
+  $('editBanner').classList.add('hidden');
+  $('editTitle').innerHTML = '<i class="ti ti-map-plus"></i>マップを追加';
+  $('btnSave').textContent = auth.admin ? '保存して公開' : '追加を申請';
+  setImgMode('file');
+  tipItems = []; itemItems = []; stageItems = []; bgmItems = []; mapCats = DEFAULT_ITEM_CATS.slice();
+  buildCatBox(); buildItemEditor(); buildStageEditor(); buildBgmEditor(); buildTipEditor();
+}
+let editFull = null;
+function startEdit(id) {
+  resetForm();
+  $('btnSave').disabled = true;
+  getFull(id).then((m) => { $('btnSave').disabled = false; fillEdit(m, id); }).catch((e) => toast(e.message));
+}
+function fillEdit(m, id) {
+  if (!m) { toast('マップが見つかりません'); location.hash = '#/'; return; }
+  editFull = m;
+  editId = id;
+  $('fName').value = m.name || ''; fillDiffSelect(m.difficulty || 'normal');
+  $('fTheme').value = m.theme === '—' ? '' : m.theme || ''; $('fLen').value = m.length === '—' ? '' : m.length || '';
+  $('fWs').value = m.workshopId || ''; $('fDesc').value = m.desc || '';
+  fillCatPick(m.categories);
+  if (m.imageUrl) { if (/^data:/.test(m.imageUrl)) { setImgMode('file'); imgPending = m.imageUrl; showImgFilePrev(m.imageUrl); } else { setImgMode('url'); $('imgUrlInp').value = m.imageUrl; $('imgUrlPrev').innerHTML = safeUrl(m.imageUrl) ? `<img class="tip-iprev" src="${safeUrl(m.imageUrl)}" alt="">` : ''; } }
+  $('videoUrlInp').value = m.videoUrl || ''; $('videoPrev').innerHTML = ytEmbed(m.videoUrl || '');
+  mapCats = m.cats && m.cats.length ? m.cats.slice() : DEFAULT_ITEM_CATS.slice();
+  const mode = (u) => (u ? (/^data:/.test(u) ? 'file' : 'url') : 'none');
+  stageItems = m.stages.map((s) => ({ name: s.name || '', caption: s.caption || '', imageUrl: s.imageUrl || '', imgMode: mode(s.imageUrl) }));
+  itemItems = m.items.map((it) => ({ name: it.name || '', cat: it.cat || mapCats[0] || 'その他', team: itemTeam(it), desc: it.desc || '', duration: it.duration || '', cooldown: it.cooldown || '', images: Array.isArray(it.images) && it.images.length ? it.images.slice() : (it.imageUrl ? [it.imageUrl] : []) }));
+  bgmItems = m.bgms.map((b) => ({ url: b.url || '', title: b.title || '', artist: b.artist || '', service: b.service || '', timing: b.timing || '', thumb: b.thumb || '' }));
+  tipItems = m.tips.map((t) => ({ text: t.text || '', imageUrl: t.imageUrl || '', imgMode: mode(t.imageUrl), fontSize: t.fontSize || 13, fontFamily: t.fontFamily || '', textColor: t.textColor || '' }));
+  buildCatBox(); buildItemEditor(); buildStageEditor(); buildBgmEditor(); buildTipEditor();
+  $('editBanner').textContent = '編集中: ' + m.name; $('editBanner').classList.remove('hidden');
+  $('editTitle').innerHTML = '<i class="ti ti-pencil"></i>マップを編集';
+  $('btnSave').textContent = auth.admin ? '更新' : '編集を申請';
+}
+function collectForm() {
+  const name = $('fName').value.trim();
+  const ws = $('fWs').value.trim();
+  return {
+    name, difficulty: $('fDiff').value, theme: $('fTheme').value.trim() || '—', length: $('fLen').value.trim() || '—', author: '',
+    desc: $('fDesc').value, imageUrl: imgMode === 'url' ? $('imgUrlInp').value.trim() : imgPending || '',
+    videoUrl: $('videoUrlInp').value.trim(), videoThumbUrl: '',
+    workshopId: /^\d{6,12}$/.test(ws) ? ws : '',
+    categories: Array.from($('fCats').querySelectorAll('input:checked')).map((x) => x.value),
+    bgms: bgmItems.filter((b) => b.url.trim()).map((b) => ({ url: b.url.trim(), title: b.title.trim(), artist: b.artist.trim(), service: b.service || detectService(b.url), timing: b.timing || '', thumb: b.thumb || '' })),
+    cats: mapCats.slice(),
+    stages: stageItems.map((s) => ({ name: s.name.trim(), caption: s.caption.trim(), imageUrl: s.imgMode === 'none' ? '' : s.imageUrl || '' })).filter((s) => s.name || s.imageUrl),
+    items: itemItems.filter((it) => it.name.trim()).map((it) => ({ name: it.name.trim(), cat: it.cat || 'その他', team: it.team || 'human', desc: it.desc.trim(), duration: ss(it.duration).trim(), cooldown: ss(it.cooldown).trim(), imageUrl: it.images[0] || '', images: it.images })),
+    tips: tipItems.filter((t) => t.text.trim()).map((t) => ({ text: t.text.trim(), imageUrl: t.imgMode === 'none' ? '' : t.imageUrl || '', fontSize: t.fontSize || 13, fontFamily: t.fontFamily || '', textColor: t.textColor || '' }))
+  };
+}
+let pendingSubmit = null;
+function onSave() {
+  const c = collectForm();
+  if (!c.name) { $('fName').focus(); toast('マップ名を入れてください'); return; }
+  const now = new Date().toISOString();
+  if (editId) {
+    const old = editFull && editFull.id === editId ? editFull : null; if (!old) { toast('編集するマップが見つかりません'); return; }
+    if (auth.admin) {
+      const o = Object.assign({}, old, c, { id: old.id, status: old.status === 'pending' ? 'pending' : 'approved', stars: old.stars || 3, addedAt: old.addedAt, updatedAt: now });
+      saveRow(o).then(() => { toast('更新しました'); return loadAll(); }).then(() => { location.hash = '#/map/' + encodeURIComponent(o.id); }).catch((e) => toast('保存できませんでした: ' + e.message));
+    } else {
+      const p = Object.assign(c, { id: 'proposal_' + old.id + '_' + Date.now(), status: 'pending', proposalFor: old.id, proposalForName: old.name, addedAt: now });
+      openSubmit('edit', p, old.name);
+    }
+  } else {
+    const nid = c.name.toLowerCase().replace(/[^a-z0-9_]/g, '_') + '_' + Date.now();
+    const o = Object.assign(c, { id: nid, stars: 3, addedAt: now });
+    if (auth.admin) {
+      o.status = 'approved';
+      saveRow(o).then(() => { toast('公開しました'); return loadAll(); }).then(() => { location.hash = '#/map/' + encodeURIComponent(nid); }).catch((e) => toast('保存できませんでした: ' + e.message));
+    } else { o.status = 'pending'; openSubmit('add', o, ''); }
+  }
+}
+function openSubmit(mode, obj, target) {
+  pendingSubmit = obj;
+  $('submitTtl').firstChild.textContent = mode === 'edit' ? '編集を申請 ' : 'マップを申請 ';
+  $('submitHint').textContent = mode === 'edit' ? '「' + target + '」の編集内容を管理人に送ります。管理人が確認してから反映されます。' : 'このマップを管理人に送ります。管理人が確認してから公開されます。';
+  $('submitName').value = auth.steamid ? myName() : lsGet('zg_nick', '');
+  openModal('submitModal');
+  setTimeout(() => $('submitName').focus(), 50);
+}
+function confirmSubmit() {
+  if (!pendingSubmit) return;
+  const nm = $('submitName').value.trim();
+  if (!nm) { $('submitName').focus(); toast('名前を入れてください'); return; }
+  lsSet('zg_nick', nm);
+  const o = Object.assign(pendingSubmit, { submitter: nm });
+  closeModal('submitModal');
+  saveRow(o).then(() => { pendingSubmit = null; toast('申請しました。管理人が確認します'); location.hash = '#/'; return loadAll(); })
+    .catch((e) => toast('申請できませんでした: ' + e.message));
+}
+
+// ================= ランキング =================
+let players = null, rankTab = 'all';
+function loadPlayers(force) {
+  if (players && !force) return Promise.resolve(players);
+  loading(true);
+  return rest('players?select=steamid,name,avatar,rounds,wins,playtime_min,credits,titles,sel_title,stats&limit=5000')
+    .then((r) => { players = Array.isArray(r) ? r : []; return players; })
+    .catch((e) => { toast('戦績を読めませんでした: ' + e.message); players = []; return players; })
+    .finally(() => loading(false));
+}
+function rw(p, tab) {
+  const s = p.stats || {};
+  if (tab === 'all') return { r: p.rounds | 0, w: p.wins | 0 };
+  if (tab.indexOf('d:') === 0) { const x = (s.diff || {})[tab.slice(2)] || {}; return { r: x.r | 0, w: x.w | 0 }; }
+  const x = (s.cat || {})[tab.slice(2)] || {}; return { r: x.r | 0, w: x.w | 0 };
+}
+function avatarHtml(p, cls) {
+  const u = p && p.avatar && /^https:\/\//.test(p.avatar) ? esc(p.avatar) : '';
+  return u ? `<img class="${cls || ''}" src="${u}" alt="" loading="lazy">` : `<span class="av ${cls || ''}"></span>`;
+}
+function renderRank() {
+  const tabs = [['all', '総合', '']].concat(DIFFS.filter((d) => !d.legacy).map((d) => ['d:' + d.k, d.l, d.c])).concat(CATS.map((c) => ['c:' + c.k, c.k, '']));
+  $('rankTabs').innerHTML = tabs.map((t) => `<button type="button" class="${rankTab === t[0] ? 'on' : ''}" data-tab="${esc(t[0])}">${t[2] ? `<span class="sw" style="background:${t[2]}"></span>` : ''}${esc(t[1])}</button>`).join('');
+  $('rankMin').textContent = RANK_MIN;
+  $('rankBody').innerHTML = '<p class="hint">読み込み中…</p>';
+  loadPlayers().then((ps) => {
+    const rows = ps.map((p) => Object.assign({ p }, rw(p, rankTab))).filter((x) => x.r >= RANK_MIN)
+      .sort((a, b) => pct(b.w, b.r) - pct(a.w, a.r) || b.w - a.w || b.r - a.r).slice(0, 100);
+    if (!rows.length) { $('rankBody').innerHTML = '<div class="empty-box"><b>まだランキングに載る人がいません</b>ZE Kit のサーバーで遊ぶと、ここに戦績が出ます。</div>'; return; }
+    $('rankBody').innerHTML = `<table class="rank"><thead><tr><th>#</th><th>プレイヤー</th><th>勝率</th><th>勝ち / ラウンド</th></tr></thead><tbody>` +
+      rows.map((x, i) => { const v = pct(x.w, x.r); return `<tr class="row" data-sid="${esc(x.p.steamid)}"><td class="no">${i + 1}</td><td><div class="who">${avatarHtml(x.p)}<span class="nm">${esc(x.p.name || x.p.steamid)}</span>${x.p.sel_title ? `<span class="ttl">${esc(x.p.sel_title)}</span>` : ''}</div></td><td><div class="rate"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div></td><td class="num">${x.w} / ${x.r}</td></tr>`; }).join('') + '</tbody></table>';
+  });
+}
+
+// ================= プレイヤー =================
+function renderPlayer(sid, isMe) {
+  const el = $('pgPlayer');
+  if (isMe && !auth.steamid) {
+    el.innerHTML = `<div class="panel" style="text-align:center;padding:48px 20px"><h1 style="font-size:22px;margin-bottom:10px">マイページ</h1><p class="hint">Steam でログインすると、遊んだ時間・勝ち数・称号・クレジットが見られます。称号もここで付け替えられます。</p><button class="btn acc" type="button" id="loginBtn2"><i class="ti ti-brand-steam"></i>Steam でログイン</button></div>`;
+    $('loginBtn2').onclick = login; return;
+  }
+  if (isMe) sid = auth.steamid;
+  el.innerHTML = '<p class="hint">読み込み中…</p>';
+  Promise.all([loadPlayers(true), rest('player_prefs?select=sel_title,updated_at&steamid=eq.' + encodeURIComponent(sid)).catch(() => [])]).then(([ps, pref]) => {
+    const p = ps.find((x) => x.steamid === sid) || (isMe && auth.player) || null;
+    const sel = pref && pref[0] ? pref[0].sel_title : (p ? p.sel_title : '');
+    const shareUrl = location.origin + location.pathname + '#/player/' + sid;
+    const name = p ? p.name || sid : sid;
+    const head = `<div class="prof">${avatarHtml(p)}<div><h1>${esc(name)}${sel ? `<span class="ttl" style="font-size:13px;vertical-align:middle">${esc(sel)}</span>` : ''}</h1><div class="hint" style="margin:4px 0 0"><a href="https://steamcommunity.com/profiles/${esc(sid)}" target="_blank" rel="noopener"><i class="ti ti-brand-steam"></i> Steam プロフィール</a></div></div><span class="sp"></span>
+      <button class="btn" type="button" id="shareCopy"><i class="ti ti-link"></i>URL をコピー</button>
+      <a class="btn" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(name + ' の ZE 戦績 — 勝率 ' + (p ? pct(p.wins, p.rounds) : 0) + '%')}&url=${encodeURIComponent(shareUrl)}"><i class="ti ti-brand-x"></i>ポスト</a>
+      ${isMe ? '<button class="btn danger" type="button" id="logoutBtn"><i class="ti ti-logout"></i>ログアウト</button>' : ''}</div>`;
+    if (!p || !(p.rounds > 0)) {
+      el.innerHTML = `<div class="panel">${head}<div class="empty-box" style="margin-top:20px"><b>まだサーバーで遊んだ記録がありません</b>ZE Kit のサーバーで遊ぶと、ここに戦績が出ます (同じ Steam アカウントで)。</div></div>`;
+    } else {
+      const s = p.stats || {};
+      const dget = (k) => (s.diff || {})[k] || {}, cget = (k) => (s.cat || {})[k] || {};
+      const tile = (k, x, hl) => `<div class="stat ${hl ? 'hl' : ''}"><div class="k">${esc(k)}</div><div class="v">${x.w | 0}<span style="font-size:13px;color:var(--mut)"> 勝</span></div><div class="s">${x.r | 0} ラウンド · ${pct(x.w | 0, x.r | 0)}%</div></div>`;
+      const brk = (label, color, x) => { const v = pct(x.w | 0, x.r | 0); return `<div class="r"><span class="l">${color ? `<span class="sw" style="background:${color}"></span>` : ''}${esc(label)}</span><div class="rate" style="flex:1;min-width:0"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div><span class="num" style="font-size:12px">${x.w | 0}/${x.r | 0}</span></div>`; };
+      el.innerHTML = `<div class="panel">${head}
+        <div class="stats">
+          <div class="stat"><div class="k">遊んだ時間</div><div class="v" style="font-size:20px">${fmtMin(p.playtime_min)}</div></div>
+          <div class="stat"><div class="k">ラウンド</div><div class="v">${p.rounds | 0}</div><div class="s">勝ち ${p.wins | 0}</div></div>
+          <div class="stat hl"><div class="k">勝率</div><div class="v">${pct(p.wins, p.rounds)}%</div></div>
+          <div class="stat"><div class="k">クレジット</div><div class="v">${Number(p.credits || 0).toLocaleString()}</div><div class="s">ZE ポイント</div></div>
+          <div class="stat"><div class="k">称号</div><div class="v">${(p.titles || []).length}<span style="font-size:13px;color:var(--mut)"> / ${TITLES.length}</span></div></div>
+        </div>
+        <h2 class="sec"><i class="ti ti-trophy"></i>主な勝ち数</h2>
+        <div class="stats" style="margin-top:0">${tile('FF', cget('FF'), true)}${tile('VERY HARD', dget('very_hard'), true)}${tile('MG', cget('MG'), true)}${tile('OBJ/OBF', cget('OBJ/OBF'), true)}</div>
+        <h2 class="sec"><i class="ti ti-chart-bar"></i>難易度別</h2>
+        <div class="brk">${DIFFS.filter((d) => !d.legacy).map((d) => brk(d.l, d.c, dget(d.k))).join('')}</div>
+        <h2 class="sec"><i class="ti ti-category"></i>カテゴリ別</h2>
+        <div class="brk">${CATS.map((c) => brk(c.k, '', cget(c.k))).join('')}</div>
+        <h2 class="sec"><i class="ti ti-award"></i>称号${isMe ? '<span style="font-size:12px;color:var(--mut);font-weight:500">　押すと付け替えます (ゲームの中にも反映)</span>' : ''}</h2>
+        <div class="titles" id="titleGrid">${TITLES.map(([t, d]) => { const own = (p.titles || []).indexOf(t) >= 0; const tag = isMe && own ? 'button type="button"' : 'div'; return `<${tag} class="tcard2 ${own ? 'own' : 'lock'} ${sel === t ? 'sel' : ''}" data-title="${esc(t)}"><b>${own ? '' : '<i class="ti ti-lock"></i> '}${esc(t)}</b><span>${esc(d)}</span></${isMe && own ? 'button' : 'div'}>`; }).join('')}
+          ${isMe ? `<button type="button" class="tcard2 ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span></button>` : ''}</div>
+      </div>`;
+      if (isMe) $('titleGrid').onclick = (e) => {
+        const b = e.target.closest('button[data-title]'); if (!b) return;
+        loading(true);
+        fn('setTitle', { title: b.dataset.title }).then(() => { toast(b.dataset.title ? '称号を「' + b.dataset.title + '」にしました' : '称号を外しました'); renderPlayer(sid, true); })
+          .catch((er) => toast('変えられませんでした: ' + er.message)).finally(() => loading(false));
+      };
+    }
+    $('shareCopy').onclick = () => copyText(shareUrl, '共有用の URL をコピーしました');
+    if ($('logoutBtn')) $('logoutBtn').onclick = logout;
+  });
+}
+
+// ================= モーダル =================
+function openModal(id) { $(id).classList.add('open'); }
+function closeModal(id) { $(id).classList.remove('open'); }
+document.addEventListener('click', (e) => {
+  const c = e.target.closest('[data-close]'); if (c) closeModal(c.dataset.close);
+  if (e.target.classList && e.target.classList.contains('modal')) e.target.classList.remove('open');
+  document.querySelectorAll('.cpanel.open,.emj.open').forEach((p) => { if (!p.contains(e.target)) p.classList.remove('open'); });
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.modal.open').forEach((m) => m.classList.remove('open')); });
+
+// ================= ルーター =================
+const route = { page: '', prev: '' };
+let ready = false;
+const PAGES = ['pgBrowse', 'pgMap', 'pgEdit', 'pgRank', 'pgPlayer'];
+function show(pg) { PAGES.forEach((p) => $(p).classList.toggle('hidden', p !== pg)); }
+function onRoute() {
+  const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+  const [a, ...rest_] = h.split('/');
+  const arg = rest_.join('/');
+  route.prev = route.page;
+  window.scrollTo(0, 0);
+  $('side').classList.remove('open');
+  if (!ready && a && a !== 'ranking') { show(a === 'add' ? 'pgEdit' : 'pgPlayer'); if (a === 'add') { route.page = 'edit'; resetForm(); } else $('pgPlayer').innerHTML = '<p class="hint">読み込み中…</p>'; return; }
+  if (a === 'map' && arg) { route.page = 'map'; show('pgMap'); renderMap(arg, false); }
+  else if (a === 'proposal' && arg) { route.page = 'map'; show('pgMap'); renderMap(arg, true); }
+  else if (a === 'add') { route.page = 'edit'; show('pgEdit'); resetForm(); }
+  else if (a === 'edit' && arg) { route.page = 'edit'; show('pgEdit'); startEdit(arg); }
+  else if (a === 'ranking') { route.page = 'rank'; show('pgRank'); renderRank(); }
+  else if (a === 'me') { route.page = 'me'; show('pgPlayer'); renderPlayer(null, true); }
+  else if (a === 'player' && /^\d{17}$/.test(arg)) { route.page = 'player'; show('pgPlayer'); renderPlayer(arg, arg === auth.steamid); }
+  else { route.page = 'browse'; show('pgBrowse'); renderBrowse(); }
+  document.title = ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧') + ' - ZE GUIDE';
+}
+window.addEventListener('hashchange', onRoute);
+
+// ================= イベント =================
+$('q').addEventListener('input', (e) => { st.q = e.target.value; if (route.page !== 'browse') location.hash = '#/'; else renderBrowse(); });
+$('loginBtn').onclick = login;
+$('filterToggle').onclick = () => $('side').classList.toggle('open');
+$('adminBtn').onclick = () => { renderAdmin(); openModal('adminModal'); loadAll().then(renderAdmin); };
+$('adminReload').onclick = () => loadAll().then(renderAdmin);
+$('adminList').onclick = (e) => {
+  const t = e.target.closest('[data-ap],[data-rj],[data-pap],[data-prj],[data-closeadmin]'); if (!t) return;
+  if (t.dataset.closeadmin) { closeModal('adminModal'); return; }
+  if (t.dataset.ap) approvePending(t.dataset.ap); else if (t.dataset.rj) rejectPending(t.dataset.rj);
+  else if (t.dataset.pap) approveProposal(t.dataset.pap); else if (t.dataset.prj) rejectProposal(t.dataset.prj);
+};
+$('fDiffList').onchange = (e) => { const k = e.target.dataset.d; if (!k) return; e.target.checked ? st.diffs.add(k) : st.diffs.delete(k); onFilterChange(); };
+$('fCatList').onchange = (e) => { const k = e.target.dataset.c; if (!k) return; e.target.checked ? st.cats.add(k) : st.cats.delete(k); onFilterChange(); };
+$('clrDiff').onclick = () => { st.diffs.clear(); onFilterChange(); };
+$('clrCat').onclick = () => { st.cats.clear(); onFilterChange(); };
+$('tileDiff').onclick = () => { st.sort = st.sort === 'diff' ? 'new' : 'diff'; onFilterChange(); };
+$('tileFav').onclick = () => { st.favOnly = !st.favOnly; onFilterChange(); };
+document.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { st.sort = b.dataset.sort; onFilterChange(); }; });
+$('activeChips').onclick = (e) => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  if (b.dataset.rmd) st.diffs.delete(b.dataset.rmd); if (b.dataset.rmc) st.cats.delete(b.dataset.rmc); if (b.dataset.rmf) st.favOnly = false;
+  onFilterChange();
+};
+$('mapGrid').onclick = (e) => {
+  const f = e.target.closest('[data-fav]');
+  if (f) { e.stopPropagation(); toggleFav(f.dataset.fav); renderBrowse(); return; }
+  const c = e.target.closest('[data-cat]');
+  if (c) { e.stopPropagation(); st.cats = new Set([c.dataset.cat]); onFilterChange(); return; }
+  if (e.target.closest('a')) return;
+  const card = e.target.closest('.card'); if (card) location.hash = '#/map/' + encodeURIComponent(card.dataset.id);
+};
+$('rankTabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; rankTab = b.dataset.tab; renderRank(); };
+$('rankBody').onclick = (e) => { const r = e.target.closest('[data-sid]'); if (r) location.hash = '#/player/' + r.dataset.sid; };
+$('imgTogFile').onclick = () => setImgMode('file');
+$('imgTogUrl').onclick = () => setImgMode('url');
+$('imgFileInp').onchange = (e) => readFile(e.target.files[0], 3 << 20, (u) => { imgPending = u; showImgFilePrev(u); });
+$('imgUrlInp').oninput = (e) => { const u = safeUrl(e.target.value); $('imgUrlPrev').innerHTML = u ? `<img class="tip-iprev" src="${u}" alt="">` : ''; };
+$('videoUrlInp').oninput = (e) => { $('videoPrev').innerHTML = ytEmbed(e.target.value.trim()); };
+$('addStageBtn').onclick = () => { stageItems.push({ name: '', caption: '', imageUrl: '', imgMode: 'none' }); buildStageEditor(); };
+$('addItemBtn').onclick = () => { itemItems.push({ name: '', cat: mapCats[0] || 'その他', team: 'human', desc: '', duration: '', cooldown: '', images: [] }); buildItemEditor(); };
+$('addBgmBtn').onclick = () => { bgmItems.push({ url: '', title: '', artist: '', service: '', timing: '', thumb: '' }); buildBgmEditor(); };
+$('addTipBtn').onclick = () => { tipItems.push({ text: '', imageUrl: '', imgMode: 'none', fontSize: 13, fontFamily: '', textColor: '' }); buildTipEditor(); };
+$('btnSave').onclick = onSave;
+$('submitConfirm').onclick = confirmSubmit;
+$('submitName').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmSubmit(); } };
+$('discordCopyBtn').onclick = () => { copyText($('discordCopy').textContent, 'コピーしました'); closeModal('discordModal'); };
+$('ceFileInp').onchange = (e) => {
+  const f = e.target.files[0];
+  if (f && f.size > 512 * 1024) { toast('512KB までです'); return; }
+  readFile(f, 512 * 1024, (u) => { ceData = u; $('cePrev').src = u; $('cePrev').classList.remove('hidden'); $('ceLbl').classList.add('hidden'); });
+};
+$('ceSave').onclick = () => {
+  if (!ceData) { toast('画像を選んでください'); return; }
+  const name = $('ceName').value.trim().replace(/^:|:$/g, '').replace(/[^\w぀-ヿ一-鿿]/g, '') || 'custom_' + Date.now();
+  customEmojis.push({ name, dataUrl: ceData }); lsSet('ze_cemoji', customEmojis);
+  closeModal('ceModal'); toast('「:' + name + ':」を追加しました');
+  if (ceDone) ceDone(); ceDone = null;
+};
+
+// ================= 起動 =================
+takeTokenFromHash();
+renderFilters();
+onRoute();
+Promise.all([loadAll(), loadMe()]).then(() => { ready = true; renderFilters(); if (route.page !== 'edit') onRoute(); else if (!editId) $('btnSave').textContent = auth.admin ? '保存して公開' : '追加を申請'; });
