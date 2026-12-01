@@ -299,6 +299,55 @@ async function handle(req: Request): Promise<Response> {
       if (rows.length) await db("players?on_conflict=steamid", { method: "POST", body: JSON.stringify(rows) }, "resolution=merge-duplicates,return=minimal");
       return json({ ok: true, players: rows.length });
     }
+    case "zekitMap": {
+      // ZeHud (ゲームサーバー) → マップの記録 (ステージのクリア率 / ボス / EntWatch のアイテム)
+      if (!(await zekitOk(body.secret))) return fail("secret", 403);
+      const map = String(body.map ?? "").trim();
+      if (!/^[\w\-.]{3,80}$/.test(map)) return fail("map");
+      const key = map.toLowerCase();
+      const arr = (x: unknown): any[] => (Array.isArray(x) ? x : []);
+      const str = (x: unknown, n: number) => String(x ?? "").slice(0, n);
+      const num = (x: unknown) => Math.max(0, Number(x) | 0);
+      const auto = {
+        map,
+        workshop: /^\d{6,12}$/.test(String(body.workshop ?? "")) ? String(body.workshop) : "",
+        rounds: num(body.rounds),
+        wins: num(body.wins),
+        stages: arr(body.stages).slice(0, 50).map((x) => ({ key: str(x.key, 60), name: str(x.name, 80), plays: num(x.plays), wins: num(x.wins), firstClear: Number(x.firstClear) || 0, firstBy: arr(x.firstBy).slice(0, 10).map((y) => str(y, 64)) })),
+        bosses: arr(body.bosses).slice(0, 50).map((x) => ({ name: str(x.name, 80), hp: num(x.hp), fights: num(x.fights), kills: num(x.kills), stage: str(x.stage, 80) })),
+        items: arr(body.items).slice(0, 120).map((x) => ({ name: str(x.name, 80), shortname: str(x.shortname, 80), team: x.team === "zombie" || x.team === "human" ? x.team : "", effects: arr(x.effects).slice(0, 10).map((y) => str(y, 120)) })),
+      };
+      const now = new Date().toISOString();
+      await db("map_auto?on_conflict=name", { method: "POST", body: JSON.stringify({ name: key, data: auto, updated_at: now }) }, "resolution=merge-duplicates,return=minimal");
+
+      // マップの一覧: 無ければ作って公開 / ZE Kit が作った「承認待ち」なら公開にする
+      const found = (await db("maps?select=id,name:data->>name,status:data->>status,source:data->>source&data->>name=ilike." + encodeURIComponent(map)) ?? [])
+        .filter((r: any) => String(r.name ?? "").toLowerCase() === key);
+      const autoItems = auto.items.map((it) => ({ name: it.name, cat: "その他", team: it.team || "human", desc: it.effects.join("\n"), duration: "", cooldown: "", imageUrl: "", images: [] }));
+      const autoStages = auto.stages.filter((x) => x.key !== "?").map((x) => ({ name: x.name, caption: "", imageUrl: "" }));
+      if (!found.length) {
+        const id = key.replace(/[^a-z0-9_]/g, "_") + "_" + Date.now();
+        const data = {
+          id, name: map, difficulty: "normal", theme: "—", length: "—", author: "", desc: "", imageUrl: "", videoUrl: "", videoThumbUrl: "",
+          bgms: [], cats: ["追尾型", "設置型", "サポート", "キーアイテム", "その他"], stages: autoStages, items: autoItems, tips: [], categories: [],
+          workshopId: auto.workshop, stars: 3, addedAt: now, status: "approved", source: "zekit", submitter: "ZE Kit (サーバーの記録)",
+        };
+        await db("maps", { method: "POST", body: JSON.stringify({ id, data, updated_at: now }) }, "return=minimal");
+      } else {
+        for (const r of found) {
+          if (r.source !== "zekit") continue;
+          const full = (await db("maps?select=data&id=eq." + encodeURIComponent(r.id)))?.[0]?.data;
+          if (!full) continue;
+          let changed = false;
+          if (full.status === "pending") { full.status = "approved"; changed = true; }
+          if ((!Array.isArray(full.items) || !full.items.length) && autoItems.length) { full.items = autoItems; changed = true; }
+          if ((!Array.isArray(full.stages) || !full.stages.length) && autoStages.length) { full.stages = autoStages; changed = true; }
+          if (!full.workshopId && auto.workshop) { full.workshopId = auto.workshop; changed = true; }
+          if (changed) await db("maps?id=eq." + encodeURIComponent(r.id), { method: "PATCH", body: JSON.stringify({ data: full, updated_at: now }) }, "return=minimal");
+        }
+      }
+      return json({ ok: true });
+    }
     default:
       return fail("action");
   }

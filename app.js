@@ -404,8 +404,10 @@ function drawMap(m, isProposal) {
         ${img ? `<div class="d-img">${img}</div>` : ''}
       </div>
       ${body}
+      <div id="autoRec"></div>
       ${actions}
     </div>`;
+  if (!isProposal) loadAutoRec(m);
   el.onclick = (e) => {
     const t = e.target.closest('[data-act],[data-stage],[data-ii],[data-jump],[data-cat]');
     if (!t) return;
@@ -421,6 +423,35 @@ function drawMap(m, isProposal) {
     else if (a === 'approveProp') approveProposal(m.id);
     else if (a === 'rejectProp') rejectProposal(m.id);
   };
+}
+// サーバー (ZE Kit) が自動で記録したもの: ステージのクリア率 / ボス / EntWatch のアイテム
+function loadAutoRec(m) {
+  const want = location.hash;
+  rest('map_auto?select=data,updated_at&name=eq.' + encodeURIComponent(ss(m.name).toLowerCase())).then((rows) => {
+    if (location.hash !== want || !rows || !rows[0] || !$('autoRec')) return;
+    const a = rows[0].data || {}, at = rows[0].updated_at;
+    const ymd = (sec) => { if (!sec) return ''; const d = new Date(sec * 1000); return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate(); };
+    let h = `<h2 class="sec" id="sec-auto"><i class="ti ti-server-2"></i>サーバーの記録<span style="font-size:12px;color:var(--mut);font-weight:500">　ZE Kit が自動で記録 · ${esc(new Date(at).toLocaleString('ja-JP'))} 更新</span></h2>`;
+    h += `<div class="stats" style="margin-top:0"><div class="stat"><div class="k">遊ばれたラウンド</div><div class="v">${a.rounds | 0}</div></div><div class="stat"><div class="k">クリア</div><div class="v">${a.wins | 0}</div></div><div class="stat hl"><div class="k">クリア率</div><div class="v">${pct(a.wins | 0, a.rounds | 0)}%</div></div><div class="stat"><div class="k">ボス</div><div class="v">${(a.bosses || []).length}</div></div></div>`;
+    const stg = (a.stages || []).filter((x) => x.plays > 0);
+    if (stg.length) {
+      h += '<h3 class="sec" style="font-size:15px;margin-top:20px"><i class="ti ti-stairs"></i>ステージ別のクリア率</h3><div class="panel tbl-wrap" style="padding:8px 14px"><table class="rank"><thead><tr><th>ステージ</th><th>クリア率</th><th>クリア / 挑戦</th><th>サーバー初クリア</th></tr></thead><tbody>' +
+        stg.map((x) => { const v = pct(x.wins, x.plays); return `<tr><td style="font-weight:700">${esc(x.name)}</td><td><div class="rate"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div></td><td class="num">${x.wins} / ${x.plays}</td><td style="font-size:12px;color:var(--tx2)">${x.firstClear ? esc(ymd(x.firstClear)) + ' · ' + esc((x.firstBy || []).slice(0, 4).join(', ')) : '<span style="color:var(--mut)">まだ</span>'}</td></tr>`; }).join('') + '</tbody></table></div>';
+    }
+    const bs = a.bosses || [];
+    if (bs.length) {
+      h += '<h3 class="sec" style="font-size:15px;margin-top:20px"><i class="ti ti-skull"></i>ボス</h3><div class="stats" style="margin-top:0">' +
+        bs.map((b) => `<div class="stat"><div class="k">${esc(b.stage || '')}</div><div class="v" style="font-size:17px">${esc(b.name)}</div><div class="s">最大 HP ${Number(b.hp || 0).toLocaleString()} · 撃破 ${b.kills | 0} / ${b.fights | 0} 回</div></div>`).join('') + '</div>';
+    }
+    const its = a.items || [];
+    if (its.length) {
+      h += `<h3 class="sec" style="font-size:15px;margin-top:20px"><i class="ti ti-box"></i>EntWatch のアイテム (${its.length})</h3><div class="brk">` +
+        its.map((it) => { const tk = it.team === 'zombie' ? 'zombie' : it.team === 'human' ? 'human' : ''; return `<div class="r" style="align-items:flex-start;flex-direction:column;gap:4px"><span class="l" style="width:auto">${tk ? `<i class="ti ${TEAM[tk].i}" style="color:${tk === 'zombie' ? '#ff9494' : '#7fc0ff'}"></i>` : ''}${esc(it.name)}</span>${(it.effects || []).length ? `<span style="font-size:12px;color:var(--mut)">${esc(it.effects.join(' / '))}</span>` : ''}</div>`; }).join('') + '</div>';
+    }
+    $('autoRec').innerHTML = h;
+    const toc = document.querySelector('#pgMap .toc');
+    if (toc && !toc.querySelector('[data-jump="sec-auto"]')) toc.insertAdjacentHTML('beforeend', '<button type="button" data-jump="sec-auto">サーバーの記録</button>');
+  }).catch(() => {});
 }
 function copyText(t, msg) { navigator.clipboard.writeText(t).then(() => toast(msg || 'コピーしました')).catch(() => toast('コピーできませんでした')); }
 function openItem(it) {

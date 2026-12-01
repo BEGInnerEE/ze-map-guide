@@ -57,3 +57,13 @@ create table if not exists public.site_admins (
   created_at timestamptz not null default now()
 );
 alter table public.site_admins enable row level security;
+
+-- サーバー (ZeHud) が自動で記録したマップの情報
+create table if not exists public.map_auto (
+  name       text primary key,
+  data       jsonb       not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.map_auto enable row level security;
+create policy "map_auto is public" on public.map_auto for select using (true);
+-- 一覧用の軽いビュー maps_list はダッシュボードで作成済み (README 参照)
