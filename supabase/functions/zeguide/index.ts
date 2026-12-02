@@ -322,14 +322,20 @@ async function handle(req: Request): Promise<Response> {
 
       // マップの一覧: 無ければ作って公開 / ZE Kit が作った「承認待ち」なら公開にする
       const found = (await db("maps?select=id,name:data->>name,status:data->>status,source:data->>source&data->>name=ilike." + encodeURIComponent(map)) ?? [])
-        .filter((r: any) => String(r.name ?? "").toLowerCase() === key);
+        .filter((r: any) => String(r.name ?? "").toLowerCase() === key && !String(r.id ?? "").startsWith("__"));
+      // カテゴリをマップの名前から決める (ze_ffxii_... → FF など)。サイトで決めたものがあればそちらを使う
+      const guessCats: string[] = [];
+      if (/(^|_)ff(\d+|x?i{1,3}v?|v?i{0,3}|x|xiv|xv|xvi)?(_|$)/.test(key)) guessCats.push("FF");
+      if (key.startsWith("mg_") || key.includes("minigame")) guessCats.push("MG");
+      if (/(^|_)(obj|obf)(_|$)/.test(key)) guessCats.push("OBJ/OBF");
+      if (key.includes("laser")) guessCats.push("レーザー");
       const autoItems = auto.items.map((it) => ({ name: it.name, cat: "その他", team: it.team || "human", desc: it.effects.join("\n"), duration: "", cooldown: "", imageUrl: "", images: [] }));
       const autoStages = auto.stages.filter((x) => x.key !== "?").map((x) => ({ name: x.name, caption: "", imageUrl: "" }));
       if (!found.length) {
         const id = key.replace(/[^a-z0-9_]/g, "_") + "_" + Date.now();
         const data = {
           id, name: map, difficulty: "normal", theme: "—", length: "—", author: "", desc: "", imageUrl: "", videoUrl: "", videoThumbUrl: "",
-          bgms: [], cats: ["追尾型", "設置型", "サポート", "キーアイテム", "その他"], stages: autoStages, items: autoItems, tips: [], categories: [],
+          bgms: [], cats: ["追尾型", "設置型", "サポート", "キーアイテム", "その他"], stages: autoStages, items: autoItems, tips: [], categories: guessCats,
           workshopId: auto.workshop, stars: 3, addedAt: now, status: "approved", source: "zekit", submitter: "ZE Kit (サーバーの記録)",
         };
         await db("maps", { method: "POST", body: JSON.stringify({ id, data, updated_at: now }) }, "return=minimal");
@@ -343,6 +349,7 @@ async function handle(req: Request): Promise<Response> {
           if ((!Array.isArray(full.items) || !full.items.length) && autoItems.length) { full.items = autoItems; changed = true; }
           if ((!Array.isArray(full.stages) || !full.stages.length) && autoStages.length) { full.stages = autoStages; changed = true; }
           if (!full.workshopId && auto.workshop) { full.workshopId = auto.workshop; changed = true; }
+          if ((!Array.isArray(full.categories) || !full.categories.length) && guessCats.length) { full.categories = guessCats; changed = true; }
           if (changed) await db("maps?id=eq." + encodeURIComponent(r.id), { method: "PATCH", body: JSON.stringify({ data: full, updated_at: now }) }, "return=minimal");
         }
       }
