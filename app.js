@@ -1079,58 +1079,148 @@ function renderRank() {
 }
 
 // ================= プレイヤー =================
+const GUN_NAMES = { ak47: 'AK-47', m4a1: 'M4A4', m4a1_silencer: 'M4A1-S', famas: 'FAMAS', galilar: 'Galil AR', aug: 'AUG', sg556: 'SG 553', awp: 'AWP', ssg08: 'SSG 08', scar20: 'SCAR-20', g3sg1: 'G3SG1',
+  p90: 'P90', bizon: 'PP-Bizon', mac10: 'MAC-10', mp5sd: 'MP5-SD', mp7: 'MP7', mp9: 'MP9', ump45: 'UMP-45', negev: 'Negev', m249: 'M249', nova: 'Nova', xm1014: 'XM1014', mag7: 'MAG-7', sawedoff: 'Sawed-Off',
+  deagle: 'Desert Eagle', elite: 'Dual Berettas', fiveseven: 'Five-SeveN', glock: 'Glock-18', hkp2000: 'P2000', usp_silencer: 'USP-S', p250: 'P250', tec9: 'Tec-9', cz75a: 'CZ75-Auto', revolver: 'R8 Revolver' };
+const gunName = (k) => GUN_NAMES[ss(k).replace(/^weapon_/, '')] || ss(k).replace(/^weapon_/, '').toUpperCase();
+const RAR_COLORS = ['', '#8fb3e6', '#b78cf0', '#f0a24a', '#f0d24a'];
+let mvpAudio = null;
+function stopPreview() { if (mvpAudio) { mvpAudio.pause(); mvpAudio = null; } document.querySelectorAll('.trk.playing').forEach((x) => x.classList.remove('playing')); }
+function ymdhm(sec) { const d = new Date(sec * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
 function renderPlayer(sid, isMe) {
   const el = $('pgPlayer');
+  stopPreview();
   if (isMe && !auth.steamid) {
-    el.innerHTML = `<div class="phead"><h1 class="disp">MY PAGE</h1><p class="phead-ja">マイページ</p></div><p class="hint" style="max-width:60ch;margin-bottom:24px">Steam でログインすると、プレイ時間、勝ち数、称号、クレジットを確認できます。称号の付け替えもここで行えます。</p><button class="cta" type="button" id="loginBtn2"><i class="ti ti-brand-steam"></i>Steam でログイン</button>`;
+    el.innerHTML = `<div class="phead"><h1 class="disp">MY PAGE</h1><p class="phead-ja">マイページ</p></div><p class="hint" style="max-width:60ch;margin-bottom:24px">Steam でログインすると、レベル、ZE ポイント、MVP 音楽、スキンと装備、最近遊んだマップ、称号を確認できます。MVP の曲と称号はここから付け替えられます。</p><button class="cta" type="button" id="loginBtn2"><i class="ti ti-brand-steam"></i>Steam でログイン</button>`;
     $('loginBtn2').onclick = login; return;
   }
   if (isMe) sid = auth.steamid;
-  el.innerHTML = '<p class="hint">読み込み中…</p>';
-  Promise.all([loadPlayers(true), rest('player_prefs?select=sel_title,updated_at&steamid=eq.' + encodeURIComponent(sid)).catch(() => [])]).then(([ps, pref]) => {
+  el.innerHTML = '<p class="hint" style="padding:44px 0">読み込み中</p>';
+  const one = (q) => rest(q).then((r) => (Array.isArray(r) ? r[0] : null)).catch(() => null);
+  Promise.all([loadPlayers(true), one('player_prefs?select=*&steamid=eq.' + encodeURIComponent(sid)), one('players?select=profile,updated_at&steamid=eq.' + encodeURIComponent(sid)),
+    one('site_kv?select=data&key=eq.mvp'), one('site_kv?select=data&key=eq.mvp_previews')]).then(([ps, pref, prow, cat, prev]) => {
     const p = ps.find((x) => x.steamid === sid) || (isMe && auth.player) || null;
-    const sel = pref && pref[0] ? pref[0].sel_title : (p ? p.sel_title : '');
+    const pf = (prow && prow.profile) || {};
+    const sel = pref && pref.sel_title != null ? pref.sel_title : (p ? p.sel_title : '');
     const shareUrl = location.origin + location.pathname + '#/player/' + sid;
     const name = (p && p.name) || 'Steam ユーザー';
-    const head = `<div class="prof">${avatarHtml(p)}<div><h1>${esc(name)}${sel ? `<span class="ttl" style="font-size:13px;vertical-align:middle">${esc(sel)}</span>` : ''}</h1><div class="hint" style="margin:4px 0 0"><a href="https://steamcommunity.com/profiles/${esc(sid)}" target="_blank" rel="noopener"><i class="ti ti-brand-steam"></i> Steam プロフィール</a></div></div><span class="sp"></span>
-      <button class="btn" type="button" id="shareCopy"><i class="ti ti-link"></i>URL をコピー</button>
-      <a class="btn" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(name + ' の ZE 戦績 — 勝率 ' + (p ? pct(p.wins, p.rounds) : 0) + '%')}&url=${encodeURIComponent(shareUrl)}"><i class="ti ti-brand-x"></i>ポスト</a>
-      ${isMe ? '<button class="btn danger" type="button" id="logoutBtn"><i class="ti ti-logout"></i>ログアウト</button>' : ''}</div>`;
+    const lv = pf.lv | 0, need = Math.max(1, pf.need | 0), xpPct = lv ? Math.min(100, Math.round((pf.xp | 0) * 100 / need)) : 0;
+    const hero = `<div class="ph">
+      <div class="ph-av">${avatarHtml(p)}${lv ? `<span class="ph-lv"><small>Lv</small>${lv}</span>` : ''}</div>
+      <div class="ph-main">
+        ${sel ? `<span class="ph-ttl">${esc(sel)}</span>` : ''}
+        <h1 class="ph-name">${esc(name)}</h1>
+        ${lv ? `<div class="ph-xp"><div class="ph-xpbar"><span style="width:${xpPct}%"></span></div><span>次の Lv まで ${Math.max(0, need - (pf.xp | 0)).toLocaleString()} XP</span></div>` : ''}
+        <div class="ph-links"><a href="https://steamcommunity.com/profiles/${esc(sid)}" target="_blank" rel="noopener"><i class="ti ti-brand-steam"></i>Steam プロフィール</a>
+          <button type="button" id="shareCopy"><i class="ti ti-link"></i>URL をコピー</button>
+          <a target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(name + ' の ZE 戦績 勝率 ' + (p ? pct(p.wins, p.rounds) : 0) + '%')}&url=${encodeURIComponent(shareUrl)}"><i class="ti ti-brand-x"></i>ポスト</a>
+          ${isMe ? '<button type="button" id="logoutBtn"><i class="ti ti-logout"></i>ログアウト</button>' : ''}</div>
+      </div>
+      <div class="ph-wallet"><span class="k">ZE ポイント</span><b>${Number((p && p.credits) || 0).toLocaleString()}</b>${pf.shard != null ? `<span class="mats">欠片 ${(pf.shard | 0).toLocaleString()}　結晶 ${(pf.crystal | 0).toLocaleString()}</span>` : ''}</div>
+    </div>`;
     if (!p || !(p.rounds > 0)) {
-      el.innerHTML = `<div class="panel">${head}<div class="empty-box" style="margin-top:20px"><b>サーバーでの記録はまだありません</b>記録しているサーバーに同じ Steam アカウントで入ると、ここに戦績が載ります。</div></div>`;
-    } else {
-      const s = p.stats || {};
-      const dget = (k) => (s.diff || {})[k] || {}, cget = (k) => (s.cat || {})[k] || {};
-      const tile = (k, x, hl) => `<div class="stat ${hl ? 'hl' : ''}"><div class="k">${esc(k)}</div><div class="v">${x.w | 0}<span style="font-size:13px;color:var(--mut)"> 勝</span></div><div class="s">${x.r | 0} ラウンド中　${pct(x.w | 0, x.r | 0)}%</div></div>`;
-      const brk = (label, color, x) => { const v = pct(x.w | 0, x.r | 0); return `<div class="r"><span class="l">${color ? `<span class="sw" style="background:${color}"></span>` : ''}${esc(label)}</span><div class="rate" style="flex:1;min-width:0"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div><span class="num" style="font-size:12px">${x.w | 0}/${x.r | 0}</span></div>`; };
-      el.innerHTML = `<div class="panel">${head}
-        <div class="stats">
-          <div class="stat"><div class="k">遊んだ時間</div><div class="v" style="font-size:20px">${fmtMin(p.playtime_min)}</div></div>
-          <div class="stat"><div class="k">ラウンド</div><div class="v">${p.rounds | 0}</div><div class="s">勝ち ${p.wins | 0}</div></div>
-          <div class="stat hl"><div class="k">勝率</div><div class="v">${pct(p.wins, p.rounds)}%</div></div>
-          <div class="stat"><div class="k">クレジット</div><div class="v">${Number(p.credits || 0).toLocaleString()}</div><div class="s">ZE ポイント</div></div>
-          <div class="stat"><div class="k">称号</div><div class="v">${(p.titles || []).length}<span style="font-size:13px;color:var(--mut)"> / ${TITLES.length}</span></div></div>
-        </div>
-        <h2 class="sec"><i class="ti ti-trophy"></i>主な勝ち数</h2>
-        <div class="stats" style="margin-top:0">${tile('FF', cget('FF'), true)}${tile('VERY HARD', dget('very_hard'), true)}${tile('MG', cget('MG'), true)}${tile('OBJ/OBF', cget('OBJ/OBF'), true)}</div>
-        <h2 class="sec"><i class="ti ti-chart-bar"></i>難易度別</h2>
-        <div class="brk">${DIFFS.filter((d) => !d.legacy).map((d) => brk(d.l, d.c, dget(d.k))).join('')}</div>
-        <h2 class="sec"><i class="ti ti-category"></i>カテゴリ別</h2>
-        <div class="brk">${CATS.map((c) => brk(c.k, '', cget(c.k))).join('')}</div>
-        <h2 class="sec"><i class="ti ti-award"></i>称号${isMe ? '<span style="font-size:13px;color:var(--mut);font-weight:400">選ぶと付け替わり、ゲーム内にも反映されます</span>' : ''}</h2>
-        <div class="titles" id="titleGrid">${TITLES.map(([t, d]) => { const own = (p.titles || []).indexOf(t) >= 0; const tag = isMe && own ? 'button type="button"' : 'div'; return `<${tag} class="tcard2 ${own ? 'own' : 'lock'} ${sel === t ? 'sel' : ''}" data-title="${esc(t)}"><b>${own ? '' : '<i class="ti ti-lock"></i> '}${esc(t)}</b><span>${esc(d)}</span></${isMe && own ? 'button' : 'div'}>`; }).join('')}
-          ${isMe ? `<button type="button" class="tcard2 ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span></button>` : ''}</div>
+      el.innerHTML = hero + `<div class="empty-box" style="margin-top:32px"><b>サーバーでの記録はまだありません</b>記録しているサーバーに同じ Steam アカウントで入ると、ここに戦績が載ります。</div>`;
+      bindPlayerHead(sid, shareUrl); return;
+    }
+    const s = p.stats || {};
+    const dget = (k) => (s.diff || {})[k] || {}, cget = (k) => (s.cat || {})[k] || {};
+    const brk = (label, color, x) => { const v = pct(x.w | 0, x.r | 0); return `<div class="r"><span class="l">${color ? `<span class="sw" style="background:${color}"></span>` : ''}${esc(label)}</span><div class="rate" style="flex:1;min-width:0"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div><span class="num" style="font-size:12px">${x.w | 0}/${x.r | 0}</span></div>`; };
+    const shead = (en, ja, sub) => `<h2 class="shead"><span class="en">${en}</span><span class="ja">${ja}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</h2>`;
+    const statCell = (k, v, sub, hl) => `<div class="stat ${hl ? 'hl' : ''}"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
+    let h = hero + `<div class="stats pstats">
+      ${statCell('勝率', pct(p.wins, p.rounds) + '%', `${(p.wins | 0).toLocaleString()} 勝 / ${(p.rounds | 0).toLocaleString()} ラウンド`, true)}
+      ${statCell('遊んだ時間', fmtMin(p.playtime_min), '')}
+      ${statCell('MVP', (pf.mvps | 0).toLocaleString(), '回')}
+      ${pf.clears != null ? statCell('クリア', (pf.clears | 0).toLocaleString(), `${pf.maps | 0} マップ`) : ''}
+      ${pf.login ? statCell('ログイン', (pf.login.streak | 0) + ' 日連続', `合計 ${pf.login.total | 0} 日`) : ''}
+      ${statCell('称号', (p.titles || []).length + ' / ' + TITLES.length, '')}
+    </div>`;
+    // MVP 音楽
+    const tracks = ((cat && cat.data && cat.data.tracks) || []).filter((t) => t && t.id);
+    const previews = (prev && prev.data) || {};
+    const owned = new Set(((pf.mvp && pf.mvp.owned) || []).concat(tracks.filter((t) => !(t.price > 0)).map((t) => t.id)));
+    // サイトで選んだ曲 (player_prefs) がゲームから届いた記録より新しければ、そちらを今の曲として見せる
+    const siteNewer = pref && pref.sel_mvp != null && (!prow || !prow.updated_at || new Date(pref.updated_at) > new Date(prow.updated_at));
+    const curMvp = siteNewer ? pref.sel_mvp : ((pf.mvp && pf.mvp.sel) || '');
+    h += shead('MVP MUSIC', 'MVP 音楽', 'ラウンド MVP になったとき、選んだ曲がサーバー全員に流れます。曲はゲーム内の !mvp で買えます。');
+    if (!tracks.length) h += '<div class="empty-box">MVP 音楽の曲はまだありません。</div>';
+    else h += '<div class="trks" id="trks">' + tracks.map((t) => {
+      const has = owned.has(t.id), on = curMvp === t.id, url = safeUrl(previews[t.id] || t.preview || '');
+      return `<div class="trk ${on ? 'on' : ''} ${has ? '' : 'locked'}" data-tid="${esc(t.id)}">
+        <button type="button" class="trk-play" data-play="${esc(t.id)}" data-url="${esc(url)}" ${url ? '' : 'disabled'} aria-label="${esc(t.name)} を試聴"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-pause-filled"></i></button>
+        <div class="trk-t"><b>${esc(t.name)}</b><span>${esc(t.artist || '')}${url ? '' : (t.artist ? '　' : '') + '試聴なし'}</span></div>
+        <div class="trk-s">${on ? '<span class="trk-on">使用中</span>' : has ? (isMe ? `<button type="button" class="btn sm" data-pick="${esc(t.id)}">この曲にする</button>` : '<span class="trk-own">所持</span>') : `<span class="trk-price">${Number(t.price || 0).toLocaleString()} pt</span>`}</div>
+        ${isMe && auth.admin ? `<label class="trk-adm" title="試聴の音を上げる (管理人)"><i class="ti ti-upload"></i><input type="file" accept="audio/*" hidden data-prevup="${esc(t.id)}"></label>` : ''}
       </div>`;
-      if (isMe) $('titleGrid').onclick = (e) => {
-        const b = e.target.closest('button[data-title]'); if (!b) return;
-        loading(true);
-        fn('setTitle', { title: b.dataset.title }).then(() => { toast(b.dataset.title ? '称号を「' + b.dataset.title + '」にしました' : '称号を外しました'); renderPlayer(sid, true); })
-          .catch((er) => toast('変えられませんでした: ' + er.message)).finally(() => loading(false));
+    }).join('') + (isMe && curMvp ? '<button type="button" class="trk-none" data-pick="">MVP の曲を外す</button>' : '') + '</div>';
+    // 装備
+    const sk = pf.skins, ch = pf.charm, wp = pf.weapons || [];
+    if (sk || ch || wp.length) {
+      h += shead('LOADOUT', 'スキンと装備');
+      h += '<div class="ld">';
+      if (sk) h += `<div class="ld-box"><div class="ld-k">スキン</div><dl class="ld-dl"><div><dt>人間</dt><dd>${esc(sk.human || '標準')}</dd></div><div><dt>ゾンビ</dt><dd>${esc(sk.zombie || 'おまかせ')}</dd></div><div><dt>持っている人間スキン</dt><dd>${(sk.owned || []).length} / ${sk.total | 0}</dd></div></dl>${(sk.owned || []).length ? `<div class="ld-tags">${sk.owned.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</div>`;
+      if (ch || pf.charms) h += `<div class="ld-box"><div class="ld-k">護石</div>${ch ? `<div class="charm" style="--rc:${RAR_COLORS[ch.rn | 0] || 'var(--mist)'}"><span class="charm-r">${esc(ch.r)}</span><b>${esc(ch.skill)} Lv${ch.lv | 0}</b><span>${esc(ch.effect || '')}</span></div>` : '<p class="hint">装備していません</p>'}
+        ${pf.charms ? `<div class="charm-n">${['R', 'SR', 'エピック', 'レジェンダリー'].map((r, i) => `<span style="--rc:${RAR_COLORS[i + 1]}"><i></i>${r} ${pf.charms[i] | 0}</span>`).join('')}</div>` : ''}</div>`;
+      if (wp.length) h += `<div class="ld-box ld-wide"><div class="ld-k">武器強化</div><table class="wpt"><thead><tr><th>武器</th><th>弾数</th><th>連射速度</th><th>ダメージ</th><th>リコイル</th></tr></thead><tbody>${wp.map((w) => `<tr><td>${esc(gunName(w.w))}</td>${[0, 1, 2, 3].map((i) => { const v = (w.up || [])[i] | 0; return `<td><span class="wpv ${v ? '' : 'z'}">+${v}</span><span class="wpb"><span style="width:${Math.min(100, v * 5)}%"></span></span></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+      h += '</div>';
+    }
+    // 最近遊んだマップ
+    const rec = pf.recent || [];
+    if (rec.length) {
+      const byName = {}; maps.forEach((m) => { byName[ss(m.name).toLowerCase()] = m; });
+      h += shead('RECENT', '最近遊んだマップ');
+      h += `<div class="tbl-wrap"><table class="rank rct"><thead><tr><th>マップ</th><th>最後に遊んだ日</th><th>勝ち / ラウンド</th><th>MVP</th><th>ダメージ</th><th>ボスへ</th></tr></thead><tbody>${rec.map((r) => {
+        const m = byName[ss(r.m).toLowerCase()], d = m ? diffMeta(m.difficulty) : null;
+        return `<tr><td>${d ? `<span class="sw" style="background:${d.c}"></span>` : '<span class="sw"></span>'}${m ? `<a href="#/map/${encodeURIComponent(m.id)}">${esc(r.m)}</a>` : esc(r.m)}</td><td class="num">${r.at ? ymdhm(r.at) : ''}</td><td class="num">${r.w | 0} / ${r.r | 0}</td><td class="num">${r.mvp | 0}</td><td class="num">${Number(r.dmg || 0).toLocaleString()}</td><td class="num">${Number(r.boss || 0).toLocaleString()}</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+    }
+    h += shead('RECORD', '難易度・カテゴリ別の勝率');
+    h += `<div class="brk">${DIFFS.filter((d) => !d.legacy).map((d) => brk(d.l, d.c, dget(d.k))).join('')}</div>`;
+    h += `<div class="brk" style="margin-top:24px">${CATS.map((c) => brk(c.k, '', cget(c.k))).join('')}</div>`;
+    h += shead('TITLES', '称号', isMe ? '選ぶと付け替わり、ゲーム内にも反映されます。' : '');
+    h += `<div class="titles" id="titleGrid">${TITLES.map(([t, d]) => { const own = (p.titles || []).indexOf(t) >= 0; const tag = isMe && own ? 'button type="button"' : 'div'; return `<${tag} class="tcard2 ${own ? 'own' : 'lock'} ${sel === t ? 'sel' : ''}" data-title="${esc(t)}"><b>${own ? '' : '<i class="ti ti-lock"></i> '}${esc(t)}</b><span>${esc(d)}</span></${isMe && own ? 'button' : 'div'}>`; }).join('')}
+      ${isMe ? `<button type="button" class="tcard2 ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span></button>` : ''}</div>`;
+    el.innerHTML = h;
+    bindPlayerHead(sid, shareUrl);
+    if (isMe) $('titleGrid').onclick = (e) => {
+      const b = e.target.closest('button[data-title]'); if (!b) return;
+      loading(true);
+      fn('setTitle', { title: b.dataset.title }).then(() => { toast(b.dataset.title ? '称号を「' + b.dataset.title + '」にしました' : '称号を外しました'); renderPlayer(sid, true); })
+        .catch((er) => toast('称号を変えられませんでした: ' + er.message)).finally(() => loading(false));
+    };
+    const tk = $('trks');
+    if (tk) {
+      tk.onclick = (e) => {
+        const pl = e.target.closest('[data-play]');
+        if (pl) {
+          const row = pl.closest('.trk'), was = row.classList.contains('playing');
+          stopPreview();
+          if (was || !pl.dataset.url) return;
+          mvpAudio = new Audio(pl.dataset.url); mvpAudio.volume = 0.7;
+          mvpAudio.onended = stopPreview; mvpAudio.onerror = () => { stopPreview(); toast('試聴の音を再生できませんでした'); };
+          mvpAudio.play().then(() => row.classList.add('playing')).catch(() => { stopPreview(); toast('試聴の音を再生できませんでした'); });
+          return;
+        }
+        const pk = e.target.closest('[data-pick]');
+        if (pk && isMe) {
+          loading(true);
+          fn('setMvp', { id: pk.dataset.pick }).then(() => { toast(pk.dataset.pick ? 'MVP の曲を変えました。次にサーバーへ入ったときから流れます' : 'MVP の曲を外しました'); renderPlayer(sid, true); })
+            .catch((er) => toast('MVP の曲を変えられませんでした: ' + er.message)).finally(() => loading(false));
+        }
+      };
+      tk.onchange = (e) => {
+        const f = e.target.files && e.target.files[0], id = e.target.dataset.prevup; if (!f || !id) return;
+        if (f.size > 10 * 1048576) { toast('試聴の音は 10MB までです'); return; }
+        toast('試聴の音をアップロード中'); loading(true);
+        uploadMedia(f).then((url) => fn('mvpPreview', { id, url })).then(() => { toast('試聴の音を登録しました'); renderPlayer(sid, true); })
+          .catch((er) => toast('試聴の音を登録できませんでした: ' + er.message)).finally(() => loading(false));
       };
     }
-    $('shareCopy').onclick = () => copyText(shareUrl, '共有用の URL をコピーしました');
-    if ($('logoutBtn')) $('logoutBtn').onclick = logout;
   });
+}
+function bindPlayerHead(sid, shareUrl) {
+  if ($('shareCopy')) $('shareCopy').onclick = () => copyText(shareUrl, '共有用の URL をコピーしました');
+  if ($('logoutBtn')) $('logoutBtn').onclick = logout;
 }
 
 // ================= モーダル =================

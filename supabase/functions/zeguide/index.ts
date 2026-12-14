@@ -4,6 +4,7 @@
 // - ZeHud (ゲームサーバー) から戦績を受け取る (ZEKIT_SECRET)
 // - 称号の付け替え (サイト側)
 // - プレイヤーのアイコン (Steam) を埋める
+// - マイページ: プロフィール (ゲームから) / MVP 音楽 (曲の一覧・試聴・選ぶ)
 // - 画像 / 動画のアップロード (ログインした人だけ。Storage の zeguide-media に直接上げる)
 //
 // Secrets (Supabase ダッシュボード → Edge Functions → Secrets):
@@ -136,6 +137,21 @@ async function fillAvatars(ids: string[], max = 10): Promise<number> {
     n++;
   }));
   return n;
+}
+
+// ───────── マイページ / MVP 音楽 ─────────
+// ゲームサーバーから来るプロフィール (レベル・スキン・最近のマップなど)。大きすぎるものは捨てる
+function cleanProfile(x: unknown): Record<string, unknown> | null {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+  const t = JSON.stringify(x);
+  return t.length <= 30000 ? JSON.parse(t) : null;
+}
+async function kvGet(key: string): Promise<any> {
+  const r = await db("site_kv?select=data&key=eq." + encodeURIComponent(key)).catch(() => []);
+  return r?.[0]?.data ?? {};
+}
+async function kvPut(key: string, data: unknown): Promise<void> {
+  await db("site_kv?on_conflict=key", { method: "POST", body: JSON.stringify({ key, data, updated_at: new Date().toISOString() }) }, "resolution=merge-duplicates,return=minimal");
 }
 
 // ───────── 画像 / 動画のアップロード (Storage: zeguide-media) ─────────
@@ -312,9 +328,12 @@ async function handle(req: Request): Promise<Response> {
         "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
         "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp",
       };
+      // 音 (MVP 音楽の試聴) は管理人だけ
+      const AUDIO: Record<string, string> = { "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mp4": "m4a", "audio/aac": "aac" };
+      if (AUDIO[type] && await isAdmin(sid)) EXT[type] = AUDIO[type];
       const ext = EXT[type];
       if (!ext) return fail("この形式は上げられません (mp4 / webm / mov / png / jpg / gif / webp)");
-      const max = type.startsWith("video/") ? MEDIA_MAX_VIDEO : MEDIA_MAX_IMAGE;
+      const max = type.startsWith("video/") ? MEDIA_MAX_VIDEO : MEDIA_MAX_IMAGE;   // 音は画像と同じ 10MB
       if (size <= 0 || size > max) return fail(`ファイルが大きすぎます (${Math.round(max / 1048576)}MB まで)`);
       // 1 人あたりの合計 (荒らし対策)
       const used = await mediaUsed(sid);
@@ -340,6 +359,51 @@ async function handle(req: Request): Promise<Response> {
       const got = ids.length ? await db("players?select=steamid,avatar&steamid=in.(" + ids.filter((x: string) => /^\d{17}$/.test(x)).join(",") + ")").catch(() => []) : [];
       return json({ ok: true, filled: n, avatars: Object.fromEntries((got ?? []).filter((r: any) => r.avatar).map((r: any) => [r.steamid, r.avatar])) });
     }
+    case "setMvp": {
+      // マイページで MVP 曲を選ぶ。持っている曲 (ゲームから届いた記録) か、無料の曲だけ。ゲームには次の読み込みで入る
+      const sid = await session(body.token);
+      if (!sid) return fail("ログインしてください", 401);
+      const id = String(body.id ?? "").slice(0, 60);
+      if (id) {
+        const cat = await kvGet("mvp");
+        const tr = (Array.isArray(cat?.tracks) ? cat.tracks : []).find((t: any) => String(t?.id) === id);
+        if (!tr) return fail("その曲はありません", 404);
+        const pl = (await db("players?select=profile&steamid=eq." + sid).catch(() => []))?.[0];
+        const owned: string[] = Array.isArray(pl?.profile?.mvp?.owned) ? pl.profile.mvp.owned.map(String) : [];
+        if (Number(tr.price) > 0 && !owned.includes(id)) return fail("その曲はまだ持っていません。ゲーム内の !mvp で買えます", 403);
+      }
+      const ex = (await db("player_prefs?select=steamid&steamid=eq." + sid).catch(() => []))?.[0];
+      const row: Record<string, unknown> = { steamid: sid, sel_mvp: id, updated_at: new Date().toISOString() };
+      if (!ex) {
+        // 初めての行: 称号はゲームで選んでいるものを入れておく (空にするとゲームの称号が外れるため)
+        const pl = (await db("players?select=sel_title&steamid=eq." + sid).catch(() => []))?.[0];
+        row.sel_title = String(pl?.sel_title ?? "");
+      }
+      await db("player_prefs?on_conflict=steamid", { method: "POST", body: JSON.stringify(row) }, "resolution=merge-duplicates,return=minimal");
+      return json({ ok: true, sel_mvp: id });
+    }
+    case "mvpPreview": {
+      // 管理人: MVP 曲の試聴の URL を登録 (空で消す)
+      const sid = await session(body.token);
+      if (!(await isAdmin(sid))) return fail("管理人だけできます", 403);
+      const id = String(body.id ?? "").slice(0, 60), url = String(body.url ?? "");
+      if (!id) return fail("id");
+      if (url && !/^https:\/\/[^\s"<>]{5,500}$/.test(url)) return fail("url");
+      const cur = await kvGet("mvp_previews");
+      if (url) cur[id] = url; else delete cur[id];
+      await kvPut("mvp_previews", cur);
+      return json({ ok: true });
+    }
+    case "zekitMvp": {
+      // ZeHud (ゲームサーバー) → MVP 音楽の曲の一覧
+      if (!(await zekitOk(body.secret))) return fail("secret", 403);
+      const str = (x: unknown, n: number) => String(x ?? "").slice(0, n);
+      const tracks = (Array.isArray(body.tracks) ? body.tracks : []).slice(0, 200)
+        .map((t: any) => ({ id: str(t?.id, 60), name: str(t?.name, 80), artist: str(t?.artist, 80), price: Math.max(0, Number(t?.price) || 0), preview: /^https:\/\//.test(String(t?.preview ?? "")) ? str(t.preview, 500) : "" }))
+        .filter((t: any) => t.id);
+      await kvPut("mvp", { tracks, def: str(body.def, 60) });
+      return json({ ok: true, tracks: tracks.length });
+    }
     case "deleteMap": {
       const sid = await session(body.token);
       if (!(await isAdmin(sid))) return fail("管理者だけ削除できます", 403);
@@ -364,6 +428,7 @@ async function handle(req: Request): Promise<Response> {
           titles: Array.isArray(p.titles) ? p.titles.map(String).slice(0, 100) : [],
           sel_title: String(p.sel_title ?? ""),
           stats: typeof p.stats === "object" && p.stats ? p.stats : {},
+          profile: cleanProfile(p.profile) ?? {},   // まとめて送るので、全員に同じ列が要る
           updated_at: new Date().toISOString(),
         });
         // ゲームの中で称号を変えた (sel_at がサイトの設定より新しい) → サイトの設定も合わせる

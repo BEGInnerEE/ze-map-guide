@@ -469,3 +469,84 @@ button.tcard2:hover{border-color:var(--mist)}
   .me-btn span{display:none}
 }
 @media (max-width:420px){.filter-toggle span{display:none}}
+
+/* ===== マイページ / プレイヤー ===== */
+.ph{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:28px;align-items:end;padding:48px 0 32px;border-bottom:1px solid var(--steel)}
+.ph-av{position:relative}
+.ph-av img,.ph-av .av{display:block;width:132px;height:132px;border-radius:var(--r2);background:var(--deck2);object-fit:cover}
+.ph-lv{position:absolute;right:-10px;bottom:-10px;display:flex;align-items:baseline;gap:2px;padding:4px 10px 3px;background:var(--gold);color:var(--gold-ink);font-family:var(--disp);font-weight:800;font-size:24px;line-height:1;clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%)}
+.ph-lv small{font-size:13px}
+.ph-ttl{display:inline-block;font-size:12px;font-weight:700;color:var(--gold);border:1px solid #e3a53a80;padding:2px 8px;border-radius:var(--r1);margin-bottom:8px}
+.ph-name{font-family:var(--disp);font-weight:800;font-size:clamp(34px,4.6vw,58px);line-height:1;overflow-wrap:anywhere}
+.ph-xp{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:12px;color:var(--mist)}
+.ph-xpbar{flex:0 1 320px;height:6px;background:var(--steel2)}
+.ph-xpbar span{display:block;height:100%;background:var(--gold)}
+.ph-links{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:16px;font-size:13px}
+.ph-links a,.ph-links button{display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;color:var(--fog2)}
+.ph-links a:hover,.ph-links button:hover{color:var(--fog)}
+.ph-links #logoutBtn:hover{color:var(--bad)}
+.ph-wallet{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+.ph-wallet .k{font-size:12px;color:var(--mist)}
+.ph-wallet b{font-family:var(--disp);font-weight:800;font-size:clamp(30px,3.4vw,44px);line-height:1;color:var(--gold)}
+.ph-wallet .mats{font-size:12px;color:var(--mist);margin-top:4px}
+.pstats{margin-top:0;border-top:0}
+/* MVP 音楽 */
+.trks{display:flex;flex-direction:column;border-top:1px solid var(--steel)}
+.trk{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--steel)}
+.trk.on{background:linear-gradient(90deg,var(--gold-soft),transparent 70%)}
+.trk-play{width:44px;height:44px;border-radius:50%;border:1px solid var(--steel2);background:var(--deck);color:var(--fog);display:flex;align-items:center;justify-content:center;font-size:16px}
+.trk-play:hover:not(:disabled){border-color:var(--gold);color:var(--gold)}
+.trk-play:disabled{opacity:.35;cursor:default}
+.trk-play .ti-player-pause-filled,.trk.playing .trk-play .ti-player-play-filled{display:none}
+.trk.playing .trk-play .ti-player-pause-filled{display:inline}
+.trk.playing .trk-play{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
+.trk-t{min-width:0;display:flex;flex-direction:column}
+.trk-t b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trk-t span{font-size:12px;color:var(--mist)}
+.trk.locked .trk-t b{color:var(--fog2)}
+.trk-on{font-size:12px;font-weight:700;color:var(--gold)}
+.trk-own{font-size:12px;color:var(--fog2)}
+.trk-price{font-family:var(--disp);font-weight:700;font-size:16px;color:var(--mist)}
+.trk-adm{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--mist);cursor:pointer;border-radius:var(--r1)}
+.trk-adm:hover{color:var(--fog);background:var(--deck2)}
+.trk-none{align-self:flex-start;margin-top:12px;background:none;border:0;color:var(--mist);font-size:13px;padding:0}
+.trk-none:hover{color:var(--fog)}
+/* 装備 */
+.ld{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.ld-box{background:var(--deck);border:1px solid var(--steel);border-radius:var(--r2);padding:20px}
+.ld-wide{grid-column:1/-1}
+.ld-k{font-size:13px;font-weight:700;color:var(--fog2);margin-bottom:12px}
+.ld-dl>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--steel);font-size:14px}
+.ld-dl dt{color:var(--mist)}
+.ld-dl dd{font-weight:700;text-align:right}
+.ld-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.ld-tags span{font-size:12px;padding:2px 8px;border:1px solid var(--steel2);border-radius:var(--r1);color:var(--fog2)}
+.charm{border-left:3px solid var(--rc);padding:4px 0 4px 14px;display:flex;flex-direction:column;gap:2px}
+.charm-r{font-family:var(--disp);font-weight:800;font-size:14px;color:var(--rc);letter-spacing:.02em}
+.charm b{font-size:17px}
+.charm span:last-child{font-size:13px;color:var(--fog2)}
+.charm-n{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:16px;font-size:13px;color:var(--fog2)}
+.charm-n span{display:inline-flex;align-items:center;gap:6px}
+.charm-n i{width:8px;height:8px;background:var(--rc)}
+.wpt{width:100%;border-collapse:collapse;font-size:14px}
+.wpt th{font-size:12px;font-weight:500;color:var(--mist);text-align:left;padding:0 10px 8px 0;border-bottom:1px solid var(--steel2)}
+.wpt td{padding:10px 10px 10px 0;border-bottom:1px solid var(--steel);vertical-align:middle}
+.wpt td:first-child{font-weight:700;white-space:nowrap}
+.wpv{display:inline-block;width:36px;font-family:var(--disp);font-weight:700;font-size:15px}
+.wpv.z{color:var(--steel2)}
+.wpb{display:inline-block;vertical-align:middle;width:min(90px,9vw);height:4px;background:var(--steel2)}
+.wpb span{display:block;height:100%;background:var(--gold)}
+.rct td:first-child{display:flex;align-items:center;gap:10px;font-weight:700}
+.rct td:first-child a:hover{color:var(--gold)}
+.rct .sw{width:8px;height:8px;flex:none;background:var(--steel2)}
+@media (max-width:820px){
+  .ph{grid-template-columns:auto minmax(0,1fr);padding-top:28px}
+  .ph-av img,.ph-av .av{width:88px;height:88px}
+  .ph-lv{font-size:18px}
+  .ph-wallet{grid-column:1/-1;align-items:flex-start;text-align:left;flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+  .ld{grid-template-columns:minmax(0,1fr)}
+  .trk{grid-template-columns:40px minmax(0,1fr) auto}
+  .trk-adm{display:none}
+}
+body:not([data-page=browse]) .filter-toggle{display:none!important}
+.ph-xp{flex-wrap:wrap}
