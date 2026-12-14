@@ -1038,9 +1038,21 @@ function loadPlayers(force) {
   if (players && !force) return Promise.resolve(players);
   loading(true);
   return rest('players?select=steamid,name,avatar,rounds,wins,playtime_min,credits,titles,sel_title,stats&limit=5000')
-    .then((r) => { players = Array.isArray(r) ? r : []; return players; })
+    .then((r) => { players = Array.isArray(r) ? r : []; fillMissingAvatars(); return players; })
     .catch((e) => { toast('戦績を読めませんでした: ' + e.message); players = []; return players; })
     .finally(() => loading(false));
+}
+// ゲームの中だけで遊んでいる人はアイコンが空なので、サーバー側で Steam から取ってきてもらう (読み込み 1 回につき 1 度)
+function fillMissingAvatars() {
+  const ids = players.filter((p) => !p.avatar && /^\d{17}$/.test(ss(p.steamid))).sort((a, b) => (b.rounds | 0) - (a.rounds | 0)).map((p) => p.steamid).slice(0, 20);
+  if (!ids.length) return;
+  fn('avatars', { ids }).then((j) => {
+    const av = (j && j.avatars) || {}; let changed = false;
+    players.forEach((p) => { if (!p.avatar && av[p.steamid]) { p.avatar = av[p.steamid]; changed = true; } });
+    if (!changed) return;
+    if (route.page === 'rank') renderRank();
+    else if ((route.page === 'player' || route.page === 'me') && document.querySelector('#pgPlayer .prof .av')) onRoute();
+  }).catch(() => {});
 }
 function rw(p, tab) {
   const s = p.stats || {};

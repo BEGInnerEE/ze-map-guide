@@ -3,6 +3,7 @@
 // - 管理者 (ADMIN_STEAMIDS / site_admins 表) だけがマップを保存 / 削除できる。ほかの人は「申請 (pending)」だけ
 // - ZeHud (ゲームサーバー) から戦績を受け取る (ZEKIT_SECRET)
 // - 称号の付け替え (サイト側)
+// - プレイヤーのアイコン (Steam) を埋める
 // - 画像 / 動画のアップロード (ログインした人だけ。Storage の zeguide-media に直接上げる)
 //
 // Secrets (Supabase ダッシュボード → Edge Functions → Secrets):
@@ -118,6 +119,23 @@ async function steamProfile(steamid: string): Promise<{ name: string; avatar: st
   } catch {
     return null;
   }
+}
+
+// ───────── アイコンの無いプレイヤーに Steam のアイコンと名前を入れる ─────────
+// ゲームサーバー (ZeHud) から来た人はサイトにログインしていないので、アイコンが空のまま。1 回に少しずつ埋める
+async function fillAvatars(ids: string[], max = 10): Promise<number> {
+  const want = ids.filter((x) => /^\d{17}$/.test(x)).slice(0, 100);
+  if (!want.length) return 0;
+  const rows = await db("players?select=steamid,avatar&steamid=in.(" + want.join(",") + ")").catch(() => []);
+  const empty = (rows ?? []).filter((r: any) => !r.avatar).map((r: any) => String(r.steamid)).slice(0, max);
+  let n = 0;
+  await Promise.all(empty.map(async (sid: string) => {
+    const prof = await steamProfile(sid);
+    if (!prof?.avatar) return;
+    await db("players?steamid=eq." + sid, { method: "PATCH", body: JSON.stringify({ avatar: prof.avatar }) }, "return=minimal").catch(() => {});
+    n++;
+  }));
+  return n;
 }
 
 // ───────── 画像 / 動画のアップロード (Storage: zeguide-media) ─────────
@@ -315,6 +333,13 @@ async function handle(req: Request): Promise<Response> {
         publicUrl: `${SB_URL}/storage/v1/object/public/${MEDIA_BUCKET}/${path}`,
       });
     }
+    case "avatars": {
+      // ランキング / プレイヤーのページから: アイコンが空の人だけ Steam から取ってくる (1 回 20 人まで)
+      const ids = Array.isArray(body.ids) ? body.ids.map(String).slice(0, 20) : [];
+      const n = await fillAvatars(ids, 20);
+      const got = ids.length ? await db("players?select=steamid,avatar&steamid=in.(" + ids.filter((x: string) => /^\d{17}$/.test(x)).join(",") + ")").catch(() => []) : [];
+      return json({ ok: true, filled: n, avatars: Object.fromEntries((got ?? []).filter((r: any) => r.avatar).map((r: any) => [r.steamid, r.avatar])) });
+    }
     case "deleteMap": {
       const sid = await session(body.token);
       if (!(await isAdmin(sid))) return fail("管理者だけ削除できます", 403);
@@ -354,6 +379,7 @@ async function handle(req: Request): Promise<Response> {
         }
       }
       if (rows.length) await db("players?on_conflict=steamid", { method: "POST", body: JSON.stringify(rows) }, "resolution=merge-duplicates,return=minimal");
+      await fillAvatars(rows.map((r) => r.steamid), 8).catch(() => 0);
       return json({ ok: true, players: rows.length });
     }
     case "zekitMap": {

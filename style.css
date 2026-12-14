@@ -1,7 +1,7 @@
 /* ZE GUIDE
    色: 夜の青黒をベースに、CS の T 側ゴールドを「押せるもの・今いる場所」だけに使う。
        人間 = CT の青 / ゾンビ = 感染の赤 は、チームの意味があるところだけ。
-   文字: 英字の見出しとマップ名 = Big Shoulders Display / 日本語 = Zen Kaku Gothic New */
+   文字: 英字の見出しとマップ名 = Big Shoulders (大きい所は opsz で Display の形になる) / 日本語 = Zen Kaku Gothic New */
 :root{
   --night:#0d1218;--deck:#131a22;--deck2:#18212b;--steel:#232e3a;--steel2:#2e3a48;
   --fog:#e6ebf0;--fog2:#c3ccd6;--mist:#8794a3;
@@ -10,7 +10,7 @@
   --r1:2px;--r2:4px;
   --gx:clamp(16px,4vw,48px);--w:1160px;
   --jp:'Zen Kaku Gothic New','Hiragino Kaku Gothic ProN','Noto Sans JP',system-ui,sans-serif;
-  --disp:'Big Shoulders Display','Zen Kaku Gothic New',Impact,sans-serif;
+  --disp:'Big Shoulders','Big Shoulders Display','Zen Kaku Gothic New',sans-serif;
   /* 古い名前 (JS のインライン style が使っている) */
   --tx:var(--fog);--tx2:var(--fog2);--mut:var(--mist);--acc:var(--gold);--acc-ink:var(--gold-ink);--acc-soft:var(--gold-soft);
   --card:var(--deck);--card2:var(--deck2);--panel:var(--deck);--line:var(--steel);--line2:var(--steel2);--num:var(--disp);--font:var(--jp);
