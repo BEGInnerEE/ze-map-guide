@@ -1240,3 +1240,25 @@ takeTokenFromHash();
 renderFilters();
 onRoute();
 Promise.all([loadAll(), takeSteamReturn().then(loadMe)]).then(() => { ready = true; renderFilters(); if (route.page !== 'edit') onRoute(); else if (!editId) $('btnSave').textContent = auth.admin ? '保存して公開' : '追加を申請'; });
+
+// ---- 横に流れるタブ: スクロールバーを出さず、続きがある側の端をぼかす。マウスのホイールでも横に動く
+const HSCROLL = '.tabs,.stage-tabs,.sp-tabs,.sp-thumbs,.lnav-in';
+function refreshScrollers() {
+  document.querySelectorAll(HSCROLL).forEach((el) => {
+    const more = el.scrollWidth > el.clientWidth + 2;
+    el.classList.toggle('fade-x', more);
+    el.classList.toggle('at-end', more && el.scrollLeft + el.clientWidth >= el.scrollWidth - 2);
+  });
+}
+let hsRaf = 0;
+const hsQueue = () => { if (!hsRaf) hsRaf = requestAnimationFrame(() => { hsRaf = 0; refreshScrollers(); }); };
+new MutationObserver(hsQueue).observe(document.body, { childList: true, subtree: true });
+window.addEventListener('resize', hsQueue);
+document.addEventListener('scroll', (e) => { if (e.target.matches && e.target.matches(HSCROLL)) hsQueue(); }, true);
+document.addEventListener('wheel', (e) => {
+  const el = e.target.closest && e.target.closest(HSCROLL);
+  if (!el || Math.abs(e.deltaX) > Math.abs(e.deltaY) || el.scrollWidth <= el.clientWidth) return;
+  const max = el.scrollWidth - el.clientWidth;
+  if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max - 1)) return;
+  e.preventDefault(); el.scrollLeft += e.deltaY;
+}, { passive: false });

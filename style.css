@@ -1,7 +1,7 @@
 /* ZE GUIDE
    色: 夜の青黒をベースに、CS の T 側ゴールドを「押せるもの・今いる場所」だけに使う。
        人間 = CT の青 / ゾンビ = 感染の赤 は、チームの意味があるところだけ。
-   文字: 英字の見出しとマップ名 = Big Shoulders (大きい所は opsz で Display の形になる) / 日本語 = Zen Kaku Gothic New */
+   文字: 英字の見出しとマップ名 = Saira Semi Condensed / 日本語 = Zen Kaku Gothic New */
 :root{
   --night:#0d1218;--deck:#131a22;--deck2:#18212b;--steel:#232e3a;--steel2:#2e3a48;
   --fog:#e6ebf0;--fog2:#c3ccd6;--mist:#8794a3;
@@ -10,7 +10,7 @@
   --r1:2px;--r2:4px;
   --gx:clamp(16px,4vw,48px);--w:1160px;
   --jp:'Zen Kaku Gothic New','Hiragino Kaku Gothic ProN','Noto Sans JP',system-ui,sans-serif;
-  --disp:'Big Shoulders','Big Shoulders Display','Zen Kaku Gothic New',sans-serif;
+  --disp:'Saira Semi Condensed','Zen Kaku Gothic New',sans-serif;
   /* 古い名前 (JS のインライン style が使っている) */
   --tx:var(--fog);--tx2:var(--fog2);--mut:var(--mist);--acc:var(--gold);--acc-ink:var(--gold-ink);--acc-soft:var(--gold-soft);
   --card:var(--deck);--card2:var(--deck2);--panel:var(--deck);--line:var(--steel);--line2:var(--steel2);--num:var(--disp);--font:var(--jp);
@@ -19,6 +19,15 @@
 html{scroll-padding-top:120px}
 html,body{background:var(--night);color:var(--fog);font-family:var(--jp);font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 a{color:inherit;text-decoration:none}
+html{scrollbar-color:var(--steel2) var(--night)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:var(--night)}
+::-webkit-scrollbar-thumb{background:var(--steel2);border:2px solid var(--night);border-radius:5px}
+::-webkit-scrollbar-thumb:hover{background:var(--mist)}
+.tabs,.stage-tabs,.sp-tabs,.sp-thumbs,.lnav-in,.gnav{scrollbar-width:none}
+.tabs::-webkit-scrollbar,.stage-tabs::-webkit-scrollbar,.sp-tabs::-webkit-scrollbar,.sp-thumbs::-webkit-scrollbar,.lnav-in::-webkit-scrollbar,.gnav::-webkit-scrollbar{display:none}
+.fade-x{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent)}
+.fade-x.at-end{-webkit-mask-image:none;mask-image:none}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 img{display:block}
@@ -28,7 +37,7 @@ img{display:block}
 
 /* ===== header ===== */
 .top{display:flex;align-items:center;gap:8px 20px;padding:0 var(--gx);height:64px;border-bottom:1px solid var(--steel);position:sticky;top:0;z-index:50;background:#0d1218f5;backdrop-filter:blur(10px)}
-.brand{font-family:var(--disp);font-weight:800;font-size:26px;line-height:1;letter-spacing:.02em;white-space:nowrap}
+.brand{font-family:var(--disp);font-weight:800;font-size:22px;line-height:1;letter-spacing:.01em;white-space:nowrap}
 .gnav{display:flex;align-self:stretch;gap:4px;margin-left:12px}
 .gnav a{display:flex;align-items:center;padding:0 14px;font-size:14px;font-weight:500;color:var(--fog2);border-bottom:2px solid transparent;margin-bottom:-1px}
 .gnav a:hover{color:var(--fog)}
@@ -70,7 +79,7 @@ body[data-page=browse] .main>section{max-width:none}
 
 /* ===== ページの見出し (英字 + 日本語) ===== */
 .phead{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 20px;padding:44px 0 26px}
-.disp{font-family:var(--disp);font-weight:800;font-size:clamp(56px,8vw,96px);line-height:.82;letter-spacing:.01em;color:var(--fog)}
+.disp{font-family:var(--disp);font-weight:800;font-size:clamp(44px,6.4vw,80px);line-height:.9;letter-spacing:-.005em;color:var(--fog)}
 .phead-ja{display:flex;align-items:baseline;gap:14px;font-size:15px;font-weight:500;color:var(--fog2);padding-bottom:4px}
 .phead-ja .cnt{font-family:var(--disp);font-weight:700;font-size:20px;color:var(--mist)}
 
@@ -95,7 +104,7 @@ body[data-page=browse] .main>section{max-width:none}
 .card:hover .card-kv img{transform:scale(1.035)}
 .card-kv::after{content:"";position:absolute;inset:0;border:1px solid #ffffff10;border-radius:inherit;pointer-events:none}
 /* 画像の無いマップ: 名前そのものを大きく、線だけで敷く */
-.kv-type{position:absolute;left:-4%;right:-4%;bottom:-.14em;font-family:var(--disp);font-weight:800;font-size:clamp(54px,6vw,84px);line-height:.86;color:transparent;-webkit-text-stroke:1px var(--steel2);text-transform:uppercase;white-space:nowrap;overflow:hidden;opacity:.9}
+.kv-type{position:absolute;left:-4%;right:-4%;bottom:-.2em;font-family:var(--disp);font-weight:800;font-size:clamp(46px,5vw,70px);line-height:.9;color:transparent;-webkit-text-stroke:1px var(--steel2);text-transform:uppercase;white-space:nowrap;overflow:hidden;opacity:.9}
 .card-kv .kv-type{padding:0 6%}
 .dtag{display:inline-block;font-family:var(--disp);font-weight:800;font-size:13px;line-height:1;letter-spacing:.06em;padding:5px 8px 4px;background:var(--d,#8794a3);color:var(--gold-ink)}
 .card-kv .dtag{position:absolute;left:0;bottom:0}
@@ -103,7 +112,7 @@ body[data-page=browse] .main>section{max-width:none}
 .fav:hover{color:var(--gold)}
 .fav.on{color:var(--gold)}
 .card-body{padding:14px 2px 0;display:flex;flex-direction:column;gap:6px}
-.card-name{font-family:var(--disp);font-weight:800;font-size:24px;line-height:1.05;letter-spacing:.01em;overflow-wrap:anywhere}
+.card-name{font-family:var(--disp);font-weight:700;font-size:20px;line-height:1.2;letter-spacing:0;overflow-wrap:anywhere}
 .card:hover .card-name{color:#fff}
 .card-sub{font-size:13px;color:var(--mist);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card-spec{display:flex;gap:18px;margin-top:4px}
@@ -145,11 +154,11 @@ body[data-page=browse] .main>section{max-width:none}
 .mhero-kv img{width:100%;height:100%;object-fit:cover}
 .mhero-kv::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0d121840 0%,#0d121800 28%,#0d1218b3 74%,#0d1218 100%),linear-gradient(90deg,#0d121899 0%,#0d121800 55%)}
 .mhero.noimg .mhero-kv{background:var(--deck)}
-.mhero.noimg .kv-type{font-size:clamp(90px,15vw,220px);left:var(--gx);right:-10%;-webkit-text-stroke:1px var(--steel2)}
+.mhero.noimg .kv-type{font-size:clamp(80px,12vw,180px);left:var(--gx);right:-10%;-webkit-text-stroke:1px var(--steel2)}
 .mhero-in{position:relative;flex:1;max-width:calc(var(--w) + var(--gx) * 2);margin:0 auto;padding:0 var(--gx) 40px;display:flex;flex-direction:column}
 .mhero-in .back{margin-top:22px;color:var(--fog2)}
 .mhero-txt{margin-top:auto;padding-top:80px}
-.mname{font-family:var(--disp);font-weight:800;font-size:clamp(44px,6.4vw,88px);line-height:.92;letter-spacing:.005em;margin:14px 0 0;overflow-wrap:anywhere;text-shadow:0 2px 24px #0d121880}
+.mname{font-family:var(--disp);font-weight:800;font-size:clamp(34px,5vw,68px);line-height:1;letter-spacing:-.005em;margin:14px 0 0;overflow-wrap:anywhere;text-shadow:0 2px 24px #0d121880}
 .mtheme{margin-top:14px;font-size:15px;color:var(--fog2);max-width:60ch}
 .mhero .dtag{font-size:15px;padding:6px 10px 5px}
 .lnav{position:sticky;top:64px;z-index:40;margin:0 calc(-1 * var(--gx));padding:0 var(--gx);background:#0d1218f0;backdrop-filter:blur(10px);border-bottom:1px solid var(--steel)}
@@ -171,15 +180,15 @@ body[data-page=browse] .main>section{max-width:none}
 .mdesc{font-size:15px;line-height:2;color:var(--fog2);white-space:pre-wrap;max-width:68ch}
 .mdesc.empty{color:var(--mist)}
 .shead{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px;margin:72px 0 22px}
-.shead .en{font-family:var(--disp);font-weight:800;font-size:clamp(40px,5vw,60px);line-height:.85;letter-spacing:.01em}
+.shead .en{font-family:var(--disp);font-weight:800;font-size:clamp(32px,4vw,48px);line-height:.95;letter-spacing:0}
 .shead .ja{font-size:14px;font-weight:500;color:var(--fog2)}
 .shead .sub{font-size:12px;color:var(--mist);flex-basis:100%;margin-top:6px}
 .subh{font-size:15px;font-weight:700;margin:32px 0 12px}
 
 /* ステージ */
-.stage-tabs{display:flex;gap:0;overflow-x:auto;border-bottom:1px solid var(--steel);margin-bottom:24px;scrollbar-width:thin}
+.stage-tabs{display:flex;gap:0;overflow-x:auto;border-bottom:1px solid var(--steel);margin-bottom:24px}
 .stage-tabs button{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 20px 12px 0;margin-right:20px;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--mist);font-size:13px;text-align:left;max-width:280px}
-.stage-tabs button b{font-family:var(--disp);font-weight:800;font-size:22px;line-height:1;letter-spacing:.02em}
+.stage-tabs button b{font-family:var(--disp);font-weight:800;font-size:19px;line-height:1;letter-spacing:.02em}
 .stage-tabs button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .stage-tabs button:hover{color:var(--fog)}
 .stage-tabs button.on{color:var(--fog);border-bottom-color:var(--gold)}
@@ -190,7 +199,7 @@ body[data-page=browse] .main>section{max-width:none}
 .stage-tabs~.stage .st-no{display:none}
 .stage .st-pc{margin-left:auto;font-size:13px;color:var(--mist)}
 .stage .cap{margin-top:8px;font-size:15px;color:var(--fog2);white-space:pre-wrap;max-width:72ch}
-.sp-tabs{display:flex;gap:6px;overflow-x:auto;padding:18px 0 4px;scrollbar-width:thin}
+.sp-tabs{display:flex;gap:6px;overflow-x:auto;padding:18px 0 4px}
 .sp-tabs button{flex:none;height:32px;padding:0 12px;border-radius:var(--r1);border:1px solid var(--steel2);background:none;color:var(--fog2);font-size:13px;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
 .sp-tabs button b{font-family:var(--disp);font-weight:700;font-size:15px;margin-right:2px}
 .sp-tabs button:hover{border-color:var(--mist)}
@@ -270,7 +279,7 @@ body[data-page=browse] .main>section{max-width:none}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:0;margin-top:20px;border-top:1px solid var(--steel)}
 .stat{padding:16px 18px 16px 0;border-bottom:1px solid var(--steel)}
 .stat .k{font-size:13px;color:var(--mist);margin-bottom:6px}
-.stat .v{font-family:var(--disp);font-size:36px;font-weight:800;line-height:1}
+.stat .v{font-family:var(--disp);font-size:30px;font-weight:800;line-height:1}
 .stat .s{font-size:13px;color:var(--mist);margin-top:6px}
 .stat.hl .v{color:var(--gold)}
 .brk{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:0 28px;border-top:1px solid var(--steel)}
@@ -364,7 +373,7 @@ body[data-page=browse] .main>section{max-width:none}
 .mrow.drag{border-color:var(--gold);background:var(--gold-soft)}
 
 /* ===== ランキング / プレイヤー ===== */
-.tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;gap:0;margin-bottom:20px;border-bottom:1px solid var(--steel)}
+.tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:0;margin-bottom:20px;border-bottom:1px solid var(--steel)}
 .tabs button{flex:none;height:42px;padding:0 14px;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--mist);font-size:14px;display:inline-flex;align-items:center;gap:8px}
 .tabs button:hover{color:var(--fog)}
 .tabs button .sw{width:10px;height:10px}
@@ -390,7 +399,7 @@ body[data-page=browse] .main>section{max-width:none}
 #pgPlayer .panel{background:none;border:0;padding:0}
 .prof{display:flex;flex-wrap:wrap;align-items:center;gap:22px;padding:44px 0 8px}
 .prof img,.prof .av{width:96px;height:96px;border-radius:var(--r2);background:var(--deck2);object-fit:cover}
-.prof h1{font-family:var(--disp);font-size:clamp(40px,5vw,64px);font-weight:800;line-height:.95;word-break:break-all}
+.prof h1{font-family:var(--disp);font-size:clamp(34px,4.4vw,56px);font-weight:800;line-height:1;word-break:break-all}
 .prof .sp{flex:1}
 .titles{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
 .tcard2{display:flex;flex-direction:column;gap:4px;text-align:left;background:var(--deck);border:1px solid var(--steel);border-radius:var(--r2);padding:14px 16px}
@@ -406,7 +415,7 @@ button.tcard2:hover{border-color:var(--mist)}
 .modal.open{display:flex}
 .mbox{background:var(--deck);border:1px solid var(--steel2);border-radius:var(--r2);width:520px;max-width:100%;max-height:88vh;overflow:auto;padding:24px}
 .mbox h2{font-size:18px;font-weight:700;margin-bottom:14px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-#itemModal h2{font-family:var(--disp);font-weight:800;font-size:30px;line-height:1;letter-spacing:.01em}
+#itemModal h2{font-family:var(--disp);font-weight:800;font-size:26px;line-height:1;letter-spacing:.01em}
 .mbox .x{flex:none;width:34px;height:34px;border-radius:var(--r1);border:0;background:none;color:var(--mist);font-size:20px}
 .mbox .x:hover{color:var(--fog)}
 .mbox .hint{margin-bottom:12px}
