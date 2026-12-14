@@ -367,6 +367,38 @@ function renderMap(id, isProposal) {
   const want = location.hash;
   getFull(id).then((m) => { if (location.hash === want) drawMap(m, isProposal); }).catch((e) => { el.innerHTML = '<div class="empty-box"><b>読み込めませんでした</b>' + esc(e.message) + '</div>'; });
 }
+// ---- ステージ (ページ式): 1 ステージに何ページでも。各ページ = タイトル・画像 (何枚でも)・説明・動画
+function stagePages(s) {
+  if (Array.isArray(s.pages) && s.pages.length) return s.pages.map((p) => ({ title: ss(p.title), images: Array.isArray(p.images) ? p.images.filter((u) => ss(u).trim()) : [], body: ss(p.body), videos: Array.isArray(p.videos) ? p.videos.filter((u) => ss(u).trim()) : [] }));
+  // 前の形 (画像 1 枚 + 説明) は 1 ページとして見せる
+  return [{ title: '', images: s.imageUrl ? [s.imageUrl] : [], body: ss(s.body), videos: s.videoUrl ? [s.videoUrl] : [] }];
+}
+function stagePageHtml(i, p, pg, hidden) {
+  const imgs = pg.images.filter((u) => safeUrl(u)), hasText = pg.title.trim() || pg.body.trim() || pg.videos.length;
+  const media = imgs.length ? `<div class="sp-media"><a class="sp-main" href="${safeUrl(imgs[0])}" target="_blank" rel="noopener" id="spm_${i}_${p}"><img src="${safeUrl(imgs[0])}" alt="" loading="lazy"></a>`
+    + (imgs.length > 1 ? `<div class="sp-thumbs">${imgs.map((u, g) => `<button type="button" class="${g ? '' : 'on'}" data-spg="${i}:${p}:${g}"><img src="${safeUrl(u)}" alt="" loading="lazy"></button>`).join('')}</div>` : '') + '</div>' : '';
+  const text = hasText ? `<div class="sp-text">${pg.title.trim() ? `<h3 class="sp-ttl">${esc(pg.title)}</h3>` : ''}${pg.body.trim() ? `<div class="st-body ttext">${mdHtml(pg.body, true)}</div>` : ''}${pg.videos.map((u) => `<div class="st-vid">${mediaEmbed(u)}</div>`).join('')}</div>` : '';
+  return `<div class="spage ${media && text ? 'two' : ''} ${hidden ? 'hidden' : ''}" id="sp_${i}_${p}">${media}${text}${!media && !text ? '<div class="noimg">まだ何も書かれていません</div>' : ''}</div>`;
+}
+function stageHtml(s, i) {
+  const pages = stagePages(s), n = pages.length;
+  return `<div class="stage ${i ? 'hidden' : ''}" id="stage_${i}" data-cur="0">`
+    + `<div class="st-head"><span class="st-no">STAGE ${i + 1}</span><span class="st-nm">${esc(s.name || '')}</span>${n > 1 ? `<span class="st-pc">${n} ページ</span>` : ''}</div>`
+    + (s.caption ? `<div class="cap">${esc(s.caption)}</div>` : '')
+    + (n > 1 ? `<div class="sp-tabs">${pages.map((pg, p) => `<button type="button" class="${p ? '' : 'on'}" data-sp="${i}:${p}"><b>${p + 1}</b>${pg.title.trim() ? ' ' + esc(pg.title) : ''}</button>`).join('')}</div>` : '')
+    + pages.map((pg, p) => stagePageHtml(i, p, pg, p > 0)).join('')
+    + (n > 1 ? `<div class="sp-nav"><button type="button" class="btn sm" data-spn="${i}:-1"><i class="ti ti-chevron-left"></i>前のページ</button><span id="spc_${i}">1 / ${n}</span><button type="button" class="btn sm" data-spn="${i}:1">次のページ<i class="ti ti-chevron-right"></i></button></div>` : '')
+    + '</div>';
+}
+function stopMedia(box) { box.querySelectorAll('video').forEach((v) => v.pause()); box.querySelectorAll('iframe').forEach((f) => { f.src = f.src; }); }
+function showStagePage(i, p) {
+  const sg = $('stage_' + i); if (!sg) return;
+  const n = sg.querySelectorAll('.spage').length; if (!n) return;
+  p = (p + n) % n;
+  sg.querySelectorAll('.spage').forEach((x, k) => { if (k !== p && !x.classList.contains('hidden')) stopMedia(x); x.classList.toggle('hidden', k !== p); });
+  sg.querySelectorAll('[data-sp]').forEach((b) => b.classList.toggle('on', +b.dataset.sp.split(':')[1] === p));
+  sg.dataset.cur = p; const c = $('spc_' + i); if (c) c.textContent = (p + 1) + ' / ' + n;
+}
 function drawMap(m, isProposal) {
   const el = $('pgMap');
   if (!m) { el.innerHTML = '<button class="back" type="button" onclick="location.hash=\'#/\'"><i class="ti ti-arrow-left"></i>一覧へ</button><div class="empty-box"><b>マップが見つかりません</b>削除されたか、URL が違います。</div>'; return; }
@@ -381,16 +413,7 @@ function drawMap(m, isProposal) {
     toc.push(['st', 'ステージ']);
     body += `<h2 class="sec" id="sec-st"><i class="ti ti-stairs"></i>ステージ</h2>`;
     if (m.stages.length > 1) body += '<div class="stage-tabs" role="tablist">' + m.stages.map((s, i) => `<button type="button" class="${i ? '' : 'on'}" data-stage="${i}">${esc(s.name || 'Stage ' + (i + 1))}</button>`).join('') + '</div>';
-    body += m.stages.map((s, i) => {
-      const hasBody = ss(s.body).trim(), hasVid = ss(s.videoUrl).trim();
-      const img = safeUrl(s.imageUrl) ? `<img src="${safeUrl(s.imageUrl)}" alt="">` : (hasBody || hasVid ? '' : '<div class="noimg">画像なし</div>');
-      return `<div class="stage ${i ? 'hidden' : ''} ${hasBody || hasVid ? 'rich' : ''}" id="stage_${i}">${img ? `<div class="st-img">${img}</div>` : ''}`
-        + `<div class="st-main"><div class="st-head"><span class="st-no">STAGE ${i + 1}</span><span class="st-nm">${esc(s.name || '')}</span></div>`
-        + (s.caption ? `<div class="cap">${esc(s.caption)}</div>` : '')
-        + (hasBody ? `<div class="st-body ttext">${mdHtml(s.body, true)}</div>` : '')
-        + (hasVid ? `<div class="st-vid">${mediaEmbed(s.videoUrl)}</div>` : '')
-        + '</div></div>';
-    }).join('');
+    body += m.stages.map((s, i) => stageHtml(s, i)).join('');
   }
   if (m.items.length) {
     toc.push(['it', 'アイテム']);
@@ -440,7 +463,7 @@ function drawMap(m, isProposal) {
     </div>`;
   if (!isProposal) loadAutoRec(m);
   el.onclick = (e) => {
-    const t = e.target.closest('[data-act],[data-stage],[data-ii],[data-jump],[data-cat]');
+    const t = e.target.closest('[data-act],[data-stage],[data-ii],[data-jump],[data-cat],[data-sp],[data-spn],[data-spg]');
     if (!t) return;
     if (t.dataset.jump) { const s = $(t.dataset.jump); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (t.dataset.cat) { e.preventDefault(); st.cats = new Set([t.dataset.cat]); st.diffs.clear(); st.favOnly = false; onFilterChange(); return; }
@@ -448,10 +471,17 @@ function drawMap(m, isProposal) {
       el.querySelectorAll('[data-stage]').forEach((b) => b.classList.toggle('on', b === t));
       m.stages.forEach((_, i) => {
         const sg = $('stage_' + i), hide = i !== +t.dataset.stage;
-        if (hide && !sg.classList.contains('hidden')) { sg.querySelectorAll('video').forEach((v) => v.pause()); sg.querySelectorAll('iframe').forEach((f) => { f.src = f.src; }); }
+        if (hide && !sg.classList.contains('hidden')) stopMedia(sg);
         sg.classList.toggle('hidden', hide);
       });
       return;
+    }
+    if (t.dataset.sp) { const [i, p] = t.dataset.sp.split(':').map(Number); showStagePage(i, p); return; }
+    if (t.dataset.spn) { const [i, d] = t.dataset.spn.split(':').map(Number); showStagePage(i, (+$('stage_' + i).dataset.cur || 0) + d); $('stage_' + i).scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+    if (t.dataset.spg) {
+      const [i, p, g] = t.dataset.spg.split(':').map(Number), u = safeUrl(stagePages(m.stages[i])[p].images.filter((x) => safeUrl(x))[g]);
+      const a = $('spm_' + i + '_' + p); if (a && u) { a.href = u; a.querySelector('img').src = u; }
+      t.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === t)); return;
     }
     if (t.dataset.ii != null) { openItem(m.items[+t.dataset.ii]); return; }
     const a = t.dataset.act;
@@ -609,51 +639,133 @@ function fillCatPick(sel) {
 
 function buildStageEditor() {
   const el = $('stageEditor');
+  const tb = (k) => `<div class="rte-tb">
+      <button class="rte-b" type="button" data-sc="h2" data-ip="${k}" title="見出し">見出し</button><button class="rte-b" type="button" data-sc="bold" data-ip="${k}" title="太字"><b>B</b></button>
+      <button class="rte-b" type="button" data-sc="ul" data-ip="${k}" title="箇条書き"><i class="ti ti-list"></i></button><button class="rte-b" type="button" data-sc="ol" data-ip="${k}" title="番号"><i class="ti ti-list-numbers"></i></button>
+      <span class="rte-sep"></span>${[['#f87171', '赤'], ['#fbbf24', '黄'], ['#4ade80', '緑'], ['#60a5fa', '青']].map((c) => `<button class="rte-b" type="button" data-scol="${c[0]}" data-ip="${k}" title="選んだ文字を${c[1]}に"><span class="cdot" style="background:${c[0]}"></span></button>`).join('')}
+      <span class="rte-sep"></span><button class="rte-b" type="button" data-stpl="${k}" title="ひな形を入れる"><i class="ti ti-template"></i> ひな形</button>
+    </div>`;
   el.innerHTML = stageItems.map((sg, i) => `<div class="ecard"><div class="ecard-h"><span class="lbl">STAGE ${i + 1}</span><button class="x-btn" type="button" data-del="${i}">× 削除</button></div><div class="ecard-b">
     <input class="fi" data-f="name" data-i="${i}" placeholder="ステージ名" value="${esc(sg.name)}">
     <input class="fi" data-f="caption" data-i="${i}" placeholder="ひとこと (例: 最初の防衛。扉が開くまで 40 秒)" value="${esc(sg.caption)}">
-    <div class="flabel">くわしい説明 (見出し・箇条書き・色・画像・動画が使えます)</div>
-    <div class="rte-tb">
-      <button class="rte-b" type="button" data-sc="h2" data-i="${i}" title="見出し">見出し</button><button class="rte-b" type="button" data-sc="bold" data-i="${i}" title="太字"><b>B</b></button>
-      <button class="rte-b" type="button" data-sc="ul" data-i="${i}" title="箇条書き"><i class="ti ti-list"></i></button><button class="rte-b" type="button" data-sc="ol" data-i="${i}" title="番号"><i class="ti ti-list-numbers"></i></button>
-      <span class="rte-sep"></span>${[['#f87171', '赤'], ['#fbbf24', '黄'], ['#4ade80', '緑'], ['#60a5fa', '青']].map((c) => `<button class="rte-b" type="button" data-scol="${c[0]}" data-i="${i}" title="選んだ文字を${c[1]}に"><span class="cdot" style="background:${c[0]}"></span></button>`).join('')}
-      <span class="rte-sep"></span><button class="rte-b" type="button" data-smedia="${i}" title="画像 / 動画を入れる"><i class="ti ti-photo-video"></i></button>
-      <button class="rte-b" type="button" data-stpl="${i}" title="ひな形を入れる"><i class="ti ti-template"></i> ひな形</button>
-    </div>
-    <textarea class="rte-ta" data-sbody="${i}" placeholder="## 流れ\n1. スタートから右の通路へ\n## 人間\n- 扉の前で 40 秒防衛\n## ゾンビ\n- 上のルートから回り込める">${esc(sg.body || '')}</textarea>
-    <div class="rte-prev ttext" id="spv_${i}">${mdHtml(sg.body || '', true)}</div>
-    <input class="urlfield" data-f="videoUrl" data-i="${i}" placeholder="このステージの動画 (YouTube / Streamable / mp4 の URL・任意)" value="${esc(sg.videoUrl || '')}">
-    <div class="togrow">${['file', 'url', 'none'].map((md) => `<button class="tog ${sg.imgMode === md ? 'on' : ''}" type="button" data-mode="${md}" data-i="${i}">${{ file: 'ファイル', url: 'URL', none: 'なし' }[md]}</button>`).join('')}</div>
-    ${sg.imgMode === 'file' ? `<div class="tip-iarea"><input type="file" accept="image/*" data-file="${i}" aria-label="俯瞰図"><div class="dz-lbl">俯瞰図 (3MB まで)</div></div>` : ''}
-    ${sg.imgMode === 'url' ? `<input class="urlfield" data-f="imageUrl" data-i="${i}" placeholder="https://..." value="${esc(sg.imageUrl)}">` : ''}
-    ${sg.imgMode !== 'none' && safeUrl(sg.imageUrl) ? `<img class="tip-iprev" src="${safeUrl(sg.imageUrl)}" alt="">` : ''}
+    ${sg.pages.map((pg, p) => { const k = i + ':' + p; return `<div class="pcard">
+      <div class="pcard-h"><span class="lbl">ページ ${p + 1}</span><span class="pc-act">${p ? `<button class="rte-b" type="button" data-pup="${k}" title="上へ"><i class="ti ti-arrow-up"></i></button>` : ''}${p < sg.pages.length - 1 ? `<button class="rte-b" type="button" data-pdown="${k}" title="下へ"><i class="ti ti-arrow-down"></i></button>` : ''}${sg.pages.length > 1 ? `<button class="x-btn" type="button" data-pdel="${k}">× ページを削除</button>` : ''}</span></div>
+      <input class="fi" data-pf="title" data-ip="${k}" placeholder="ページのタイトル (任意。例: ルート / ボス戦 / 裏技)" value="${esc(pg.title)}">
+      <div class="flabel">画像 (${pg.images.length} 枚)</div>
+      <div class="imgs">${pg.images.map((u, g) => `<div class="im"><img src="${safeUrl(u)}" alt=""><button type="button" data-smdel="sim:${k}:${g}" aria-label="削除">×</button></div>`).join('')}</div>
+      ${mediaRow('sim', k)}
+      <div class="flabel">説明</div>
+      ${tb(k)}
+      <textarea class="rte-ta" data-pbody="${k}" placeholder="## 流れ&#10;1. スタートから右の通路へ&#10;## 人間&#10;- 扉の前で 40 秒防衛">${esc(pg.body)}</textarea>
+      <div class="rte-prev ttext" id="spv_${i}_${p}">${mdHtml(pg.body, true)}</div>
+      <div class="flabel">動画 (${pg.videos.length} 本)</div>
+      <div class="imgs">${pg.videos.map((u, g) => `<div class="im vim">${videoThumb(u)}<button type="button" data-smdel="svid:${k}:${g}" aria-label="削除">×</button></div>`).join('')}</div>
+      ${mediaRow('svid', k)}
+    </div>`; }).join('')}
+    <button class="add-btn" type="button" data-padd="${i}">＋ ページを追加</button>
   </div></div>`).join('');
+  const at = (k) => { const [i, p] = k.split(':').map(Number); return { i, p, pg: stageItems[i].pages[p] }; };
   el.oninput = (e) => {
     const t = e.target;
-    if (t.dataset.sbody != null) { const i = +t.dataset.sbody; stageItems[i].body = t.value; $('spv_' + i).innerHTML = mdHtml(t.value, true); }
+    if (t.dataset.pbody != null) { const { i, p, pg } = at(t.dataset.pbody); pg.body = t.value; $('spv_' + i + '_' + p).innerHTML = mdHtml(t.value, true); }
+    else if (t.dataset.pf) at(t.dataset.ip).pg[t.dataset.pf] = t.value;
     else if (t.dataset.f) stageItems[+t.dataset.i][t.dataset.f] = t.value;
   };
-  el.onchange = (e) => { const t = e.target; if (t.dataset.file != null) readFile(t.files[0], 3 << 20, (u) => { stageItems[+t.dataset.file].imageUrl = u; buildStageEditor(); }); else if (t.dataset.f === 'imageUrl') buildStageEditor(); };
   el.onclick = (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.del != null) { stageItems.splice(+t.dataset.del, 1); buildStageEditor(); return; }
-    if (t.dataset.mode) { stageItems[+t.dataset.i].imgMode = t.dataset.mode; buildStageEditor(); return; }
-    const i = +(t.dataset.i != null ? t.dataset.i : t.dataset.smedia != null ? t.dataset.smedia : t.dataset.stpl);
-    const ta = el.querySelector(`[data-sbody="${i}"]`); if (!ta) return;
+    if (t.dataset.padd != null) { stageItems[+t.dataset.padd].pages.push(emptyPage()); buildStageEditor(); return; }
+    if (t.dataset.pdel) { const { i, p } = at(t.dataset.pdel); if (!confirm('ページ ' + (p + 1) + ' を削除しますか？')) return; stageItems[i].pages.splice(p, 1); buildStageEditor(); return; }
+    if (t.dataset.pup || t.dataset.pdown) { const { i, p } = at(t.dataset.pup || t.dataset.pdown), q = t.dataset.pup ? p - 1 : p + 1, a = stageItems[i].pages; [a[p], a[q]] = [a[q], a[p]]; buildStageEditor(); return; }
+    if (t.dataset.smdel) { const [kind, i, p, g] = t.dataset.smdel.split(':'); stageItems[+i].pages[+p][kind === 'sim' ? 'images' : 'videos'].splice(+g, 1); buildStageEditor(); return; }
+    const k = t.dataset.ip || t.dataset.stpl; if (!k) return;
+    const ta = el.querySelector(`[data-pbody="${k}"]`); if (!ta) return;
     const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
-    if (t.dataset.sc) {
-      const map = { h2: '\n## ' + (sel || '見出し') + '\n', bold: '**' + (sel || '太字') + '**', ul: '\n- ' + (sel || '項目'), ol: '\n1. ' + (sel || '項目') };
-      insertAt(ta, map[t.dataset.sc]);
-    } else if (t.dataset.scol) insertAt(ta, '[color:' + t.dataset.scol + ']' + (sel || '文字') + '[/color]');
-    else if (t.dataset.smedia != null) {
-      const u = (prompt('画像か動画の URL (YouTube / Streamable / mp4 / 画像)') || '').trim();
-      if (!u) return; if (!/^https?:\/\//i.test(u)) { toast('https:// で始まる URL を入れてください'); return; }
-      insertAt(ta, '\n' + (isVideoUrl(u) ? '[yt:' + u + ']' : '[img:' + u + ']') + '\n');
-    } else if (t.dataset.stpl != null) {
-      insertAt(ta, (ta.value.trim() ? '\n' : '') + '## 流れ\n1. \n2. \n## 人間\n- \n## ゾンビ\n- \n## 注意\n- ');
-    }
+    if (t.dataset.sc) insertAt(ta, { h2: '\n## ' + (sel || '見出し') + '\n', bold: '**' + (sel || '太字') + '**', ul: '\n- ' + (sel || '項目'), ol: '\n1. ' + (sel || '項目') }[t.dataset.sc]);
+    else if (t.dataset.scol) insertAt(ta, '[color:' + t.dataset.scol + ']' + (sel || '文字') + '[/color]');
+    else if (t.dataset.stpl) insertAt(ta, (ta.value.trim() ? '\n' : '') + '## 流れ\n1. \n2. \n## 人間\n- \n## ゾンビ\n- \n## 注意\n- ');
   };
 }
+function emptyPage() { return { title: '', images: [], body: '', videos: [] }; }
+
+// ---- 画像 / 動画を足す欄: ファイル (参照) / 貼り付け (URL・画像・動画) / ドロップ
+// kind: sim = ステージの画像 / svid = ステージの動画 / iimg = アイテムの画像 / ivid = アイテムの動画
+function mediaRow(kind, ref) {
+  const vid = kind === 'svid' || kind === 'ivid';
+  return `<div class="mrow" data-mkind="${kind}" data-mref="${ref}">
+    <label class="btn sm"><i class="ti ti-folder-open"></i>ファイル<input type="file" accept="${vid ? 'video/mp4,video/webm,video/quicktime' : 'image/*'}" multiple hidden></label>
+    <input class="fi" placeholder="${vid ? 'URL を貼り付け (YouTube / Streamable / mp4) か、動画ファイルをここへドロップ' : 'URL か画像を貼り付け (Ctrl+V) / ここへドロップ'}">
+    <button class="btn sm" type="button" data-madd="1">追加</button>
+  </div>`;
+}
+function mediaTarget(kind, ref) {
+  const [i, p] = String(ref).split(':').map(Number);
+  if (kind === 'sim' || kind === 'svid') { const pg = stageItems[i] && stageItems[i].pages[p]; return pg ? { arr: kind === 'sim' ? pg.images : pg.videos, redraw: buildStageEditor } : null; }
+  const it = itemItems[i]; if (!it) return null;
+  if (!Array.isArray(it.videos)) it.videos = [];
+  return { arr: kind === 'iimg' ? it.images : it.videos, redraw: buildItemEditor };
+}
+function mediaAddUrl(kind, ref, u) {
+  u = ss(u).trim(); if (!u) return false;
+  if (!/^https?:\/\//i.test(u)) { toast('https:// で始まる URL を入れてください (ファイルは「ファイル」ボタンか、ここへドロップ)'); return false; }
+  const vid = kind === 'svid' || kind === 'ivid';
+  if (vid && !isVideoUrl(u)) toast('YouTube / Streamable / mp4 以外は「動画を開く」リンクになります');
+  const tg = mediaTarget(kind, ref); if (!tg) return false;
+  if (tg.arr.length >= 20) { toast('20 個までです'); return false; }
+  tg.arr.push(u); tg.redraw(); return true;
+}
+function uploadMedia(file) {
+  if (!auth.token) return Promise.reject(new Error('ファイルを上げるには Steam でログインしてください (URL なら貼れます)'));
+  return fn('mediaUpload', { type: file.type, size: file.size }).then((r) => {
+    const fd = new FormData(); fd.append('cacheControl', '31536000'); fd.append('', file);
+    return fetch(r.uploadUrl, { method: 'PUT', body: fd, headers: { 'x-upsert': 'false' } }).then((x) => {
+      if (!x.ok) return x.text().then((t) => { throw new Error('アップロードできませんでした (' + x.status + ') ' + t.slice(0, 120)); });
+      return r.publicUrl;
+    });
+  });
+}
+function mediaAddFiles(kind, ref, files) {
+  const vid = kind === 'svid' || kind === 'ivid';
+  Array.from(files || []).forEach((f) => {
+    if (vid ? !/^video\//.test(f.type) : !/^image\//.test(f.type)) { toast(vid ? '動画ファイル (mp4 / webm / mov) を選んでください' : '画像ファイルを選んでください'); return; }
+    const mb = Math.round(f.size / 1048576 * 10) / 10;
+    if (vid && f.size > 50 * 1048576) { toast('動画は 50MB までです (' + mb + 'MB)。長い動画は YouTube の限定公開がおすすめ'); return; }
+    let job;
+    if (auth.token) { toast('アップロード中… (' + mb + 'MB)'); loading(true); job = uploadMedia(f).finally(() => loading(false)); }
+    else if (!vid) job = new Promise((res) => readFile(f, 3 << 20, res));   // ログインなし: 画像は今までどおりページに埋め込む (3MB まで)
+    else { toast('動画ファイルを上げるには Steam でログインしてください (URL なら貼れます)'); return; }
+    job.then((u) => { const tg = mediaTarget(kind, ref); if (tg) { tg.arr.push(u); tg.redraw(); toast(vid ? '動画を追加しました' : '画像を追加しました'); } }).catch((e) => toast(e.message));
+  });
+}
+document.addEventListener('change', (e) => {
+  const row = e.target.closest && e.target.closest('.mrow'); if (!row || e.target.type !== 'file') return;
+  mediaAddFiles(row.dataset.mkind, row.dataset.mref, e.target.files); e.target.value = '';
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('.mrow [data-madd]'); if (!b) return;
+  const row = b.closest('.mrow'), inp = row.querySelector('input.fi');
+  if (mediaAddUrl(row.dataset.mkind, row.dataset.mref, inp.value)) inp.value = '';
+});
+document.addEventListener('keydown', (e) => {
+  const row = e.key === 'Enter' && e.target.closest && e.target.closest('.mrow'); if (!row) return;
+  e.preventDefault(); if (mediaAddUrl(row.dataset.mkind, row.dataset.mref, e.target.value)) e.target.value = '';
+});
+document.addEventListener('paste', (e) => {
+  const row = e.target.closest && e.target.closest('.mrow'); if (!row) return;
+  const cd = e.clipboardData; if (!cd) return;
+  if (cd.files && cd.files.length) { e.preventDefault(); mediaAddFiles(row.dataset.mkind, row.dataset.mref, cd.files); return; }
+  const txt = (cd.getData('text') || '').trim();
+  if (/^https?:\/\/\S+$/i.test(txt)) { e.preventDefault(); mediaAddUrl(row.dataset.mkind, row.dataset.mref, txt); }
+});
+document.addEventListener('dragover', (e) => { const row = e.target.closest && e.target.closest('.mrow'); if (row) { e.preventDefault(); row.classList.add('drag'); } });
+document.addEventListener('dragleave', (e) => { const row = e.target.closest && e.target.closest('.mrow'); if (row) row.classList.remove('drag'); });
+document.addEventListener('drop', (e) => {
+  const row = e.target.closest && e.target.closest('.mrow'); if (!row) return;
+  e.preventDefault(); row.classList.remove('drag');
+  const dt = e.dataTransfer; if (!dt) return;
+  if (dt.files && dt.files.length) mediaAddFiles(row.dataset.mkind, row.dataset.mref, dt.files);
+  else { const u = (dt.getData('text/uri-list') || dt.getData('text') || '').trim(); if (u) mediaAddUrl(row.dataset.mkind, row.dataset.mref, u.split('\n')[0]); }
+});
 function buildCatBox() {
   $('catBox').innerHTML = `<div class="flabel" style="margin:0">アイテムの分類 (名前を押すと変更 / × で削除)</div><div class="cat-tags" id="catTags"></div><div class="frow"><input class="fi" id="catInp" placeholder="新しい分類"><button class="btn" type="button" id="catAdd">追加</button></div>`;
   buildCatTags();
@@ -677,10 +789,10 @@ function buildItemEditor() {
     <div class="frow"><input class="fi" data-f="duration" data-i="${i}" placeholder="効果時間 (例: 5秒)" value="${esc(it.duration)}"><input class="fi" data-f="cooldown" data-i="${i}" placeholder="クールダウン (例: 60秒)" value="${esc(it.cooldown)}"></div>
     <div class="flabel">画像 / GIF (${it.images.length} 枚)</div>
     <div class="imgs">${it.images.map((u, gi) => `<div class="im"><img src="${safeUrl(u)}" alt=""><button type="button" data-imdel="${i}:${gi}" aria-label="削除">×</button></div>`).join('')}</div>
-    <div class="frow"><label class="btn sm">ファイル<input type="file" accept="image/*" data-file="${i}" hidden></label><input class="fi" id="itUrl_${i}" placeholder="URL で追加" style="height:32px"><button class="btn sm" type="button" data-addurl="${i}">追加</button></div>
+    ${mediaRow('iimg', i)}
     <div class="flabel">動画 (${it.videos.length} 本)</div>
     <div class="imgs">${it.videos.map((u, vi) => `<div class="im vim">${videoThumb(u)}<button type="button" data-vdel="${i}:${vi}" aria-label="削除">×</button></div>`).join('')}</div>
-    <div class="frow"><input class="fi" id="itVid_${i}" placeholder="YouTube / Streamable / mp4 の URL" style="height:32px"><button class="btn sm" type="button" data-addvid="${i}">追加</button></div>
+    ${mediaRow('ivid', i)}
   </div></div>`).join('');
   el.oninput = (e) => { const t = e.target; if (t.dataset.f) itemItems[+t.dataset.i][t.dataset.f] = t.value; };
   el.onchange = (e) => { const t = e.target; if (t.dataset.file != null) readFile(t.files[0], 3 << 20, (u) => { itemItems[+t.dataset.file].images.push(u); buildItemEditor(); }); };
@@ -828,7 +940,7 @@ function fillEdit(m, id) {
   $('videoUrlInp').value = m.videoUrl || ''; $('videoPrev').innerHTML = ytEmbed(m.videoUrl || '');
   mapCats = m.cats && m.cats.length ? m.cats.slice() : DEFAULT_ITEM_CATS.slice();
   const mode = (u) => (u ? (/^data:/.test(u) ? 'file' : 'url') : 'none');
-  stageItems = m.stages.map((s) => ({ name: s.name || '', caption: s.caption || '', body: s.body || '', videoUrl: s.videoUrl || '', imageUrl: s.imageUrl || '', imgMode: mode(s.imageUrl) }));
+  stageItems = m.stages.map((s) => ({ name: s.name || '', caption: s.caption || '', pages: stagePages(s) }));
   itemItems = m.items.map((it) => ({ name: it.name || '', cat: it.cat || mapCats[0] || 'その他', team: itemTeam(it), desc: it.desc || '', duration: it.duration || '', cooldown: it.cooldown || '', images: Array.isArray(it.images) && it.images.length ? it.images.slice() : (it.imageUrl ? [it.imageUrl] : []), videos: Array.isArray(it.videos) ? it.videos.slice() : [] }));
   bgmItems = m.bgms.map((b) => ({ url: b.url || '', title: b.title || '', artist: b.artist || '', service: b.service || '', timing: b.timing || '', thumb: b.thumb || '' }));
   tipItems = m.tips.map((t) => ({ text: t.text || '', imageUrl: t.imageUrl || '', imgMode: mode(t.imageUrl), fontSize: t.fontSize || 13, fontFamily: t.fontFamily || '', textColor: t.textColor || '' }));
@@ -848,7 +960,12 @@ function collectForm() {
     categories: Array.from($('fCats').querySelectorAll('input:checked')).map((x) => x.value),
     bgms: bgmItems.filter((b) => b.url.trim()).map((b) => ({ url: b.url.trim(), title: b.title.trim(), artist: b.artist.trim(), service: b.service || detectService(b.url), timing: b.timing || '', thumb: b.thumb || '' })),
     cats: mapCats.slice(),
-    stages: stageItems.map((s) => ({ name: s.name.trim(), caption: s.caption.trim(), body: ss(s.body).trim(), videoUrl: ss(s.videoUrl).trim(), imageUrl: s.imgMode === 'none' ? '' : s.imageUrl || '' })).filter((s) => s.name || s.imageUrl || s.body),
+    stages: stageItems.map((s) => {
+      const pages = s.pages.map((p) => ({ title: ss(p.title).trim(), images: p.images.filter((u) => ss(u).trim()), body: ss(p.body).trim(), videos: p.videos.map((u) => ss(u).trim()).filter((u) => /^https?:\/\//i.test(u)) }))
+        .filter((p) => p.title || p.images.length || p.body || p.videos.length);
+      const first = pages.find((p) => p.images.length);
+      return { name: s.name.trim(), caption: s.caption.trim(), imageUrl: first ? first.images[0] : '', pages };   // imageUrl = 前の形との互換 (一覧などで使う 1 枚目)
+    }).filter((s) => s.name || s.pages.length),
     items: itemItems.filter((it) => it.name.trim()).map((it) => ({ name: it.name.trim(), cat: it.cat || 'その他', team: it.team || 'human', desc: it.desc.trim(), duration: ss(it.duration).trim(), cooldown: ss(it.cooldown).trim(), imageUrl: it.images[0] || '', images: it.images, videos: (it.videos || []).map((u) => ss(u).trim()).filter((u) => /^https?:\/\//i.test(u)).slice(0, 10) })),
     tips: tipItems.filter((t) => t.text.trim()).map((t) => ({ text: t.text.trim(), imageUrl: t.imgMode === 'none' ? '' : t.imageUrl || '', fontSize: t.fontSize || 13, fontFamily: t.fontFamily || '', textColor: t.textColor || '' }))
   };
@@ -1060,7 +1177,7 @@ $('imgTogUrl').onclick = () => setImgMode('url');
 $('imgFileInp').onchange = (e) => readFile(e.target.files[0], 3 << 20, (u) => { imgPending = u; showImgFilePrev(u); });
 $('imgUrlInp').oninput = (e) => { const u = safeUrl(e.target.value); $('imgUrlPrev').innerHTML = u ? `<img class="tip-iprev" src="${u}" alt="">` : ''; };
 $('videoUrlInp').oninput = (e) => { $('videoPrev').innerHTML = ytEmbed(e.target.value.trim()); };
-$('addStageBtn').onclick = () => { stageItems.push({ name: '', caption: '', body: '', videoUrl: '', imageUrl: '', imgMode: 'none' }); buildStageEditor(); };
+$('addStageBtn').onclick = () => { stageItems.push({ name: '', caption: '', pages: [emptyPage()] }); buildStageEditor(); };
 $('addItemBtn').onclick = () => { itemItems.push({ name: '', cat: mapCats[0] || 'その他', team: 'human', desc: '', duration: '', cooldown: '', images: [], videos: [] }); buildItemEditor(); };
 $('addBgmBtn').onclick = () => { bgmItems.push({ url: '', title: '', artist: '', service: '', timing: '', thumb: '' }); buildBgmEditor(); };
 $('addTipBtn').onclick = () => { tipItems.push({ text: '', imageUrl: '', imgMode: 'none', fontSize: 13, fontFamily: '', textColor: '' }); buildTipEditor(); };

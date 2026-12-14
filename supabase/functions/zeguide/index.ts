@@ -3,6 +3,7 @@
 // - 管理者 (ADMIN_STEAMIDS / site_admins 表) だけがマップを保存 / 削除できる。ほかの人は「申請 (pending)」だけ
 // - ZeHud (ゲームサーバー) から戦績を受け取る (ZEKIT_SECRET)
 // - 称号の付け替え (サイト側)
+// - 画像 / 動画のアップロード (ログインした人だけ。Storage の zeguide-media に直接上げる)
 //
 // Secrets (Supabase ダッシュボード → Edge Functions → Secrets):
 //   (どれも任意。無ければ下の既定値)
@@ -117,6 +118,31 @@ async function steamProfile(steamid: string): Promise<{ name: string; avatar: st
   } catch {
     return null;
   }
+}
+
+// ───────── 画像 / 動画のアップロード (Storage: zeguide-media) ─────────
+const MEDIA_BUCKET = "zeguide-media";
+const MEDIA_MAX_VIDEO = 50 * 1048576;      // 無料プランの 1 ファイルの上限
+const MEDIA_MAX_IMAGE = 10 * 1048576;
+const MEDIA_PER_USER = 200 * 1048576;      // 1 人が上げられる合計
+async function mediaUsed(sid: string): Promise<number> {
+  let total = 0;
+  try {
+    // sid/年月/ファイル なので、年月のフォルダを見て合計する
+    const list = async (prefix: string) => {
+      const r = await fetch(`${SB_URL}/storage/v1/object/list/${MEDIA_BUCKET}`, {
+        method: "POST",
+        headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ prefix, limit: 1000, offset: 0 }),
+      });
+      return r.ok ? ((await r.json()) as any[]) : [];
+    };
+    for (const dir of await list(sid + "/")) {
+      if (dir?.id) { total += Number(dir?.metadata?.size) || 0; continue; }
+      for (const f of await list(`${sid}/${dir.name}/`)) total += Number(f?.metadata?.size) || 0;
+    }
+  } catch { /* 数えられないときは 0 */ }
+  return total;
 }
 
 // ───────── Steam ログイン ─────────
@@ -257,6 +283,37 @@ async function handle(req: Request): Promise<Response> {
         body: JSON.stringify({ id: row.id, data, updated_at: new Date().toISOString() }),
       }, "resolution=merge-duplicates,return=minimal");
       return json({ ok: true });
+    }
+    case "mediaUpload": {
+      // 画像 / 動画をストレージ (zeguide-media) に上げるための「1 回だけ使える URL」を渡す。Steam でログインした人だけ
+      const sid = await session(body.token);
+      if (!sid) return fail("ファイルを上げるには Steam でログインしてください", 401);
+      const type = String(body.type ?? "").toLowerCase();
+      const size = Number(body.size) || 0;
+      const EXT: Record<string, string> = {
+        "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
+        "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp",
+      };
+      const ext = EXT[type];
+      if (!ext) return fail("この形式は上げられません (mp4 / webm / mov / png / jpg / gif / webp)");
+      const max = type.startsWith("video/") ? MEDIA_MAX_VIDEO : MEDIA_MAX_IMAGE;
+      if (size <= 0 || size > max) return fail(`ファイルが大きすぎます (${Math.round(max / 1048576)}MB まで)`);
+      // 1 人あたりの合計 (荒らし対策)
+      const used = await mediaUsed(sid);
+      if (used + size > MEDIA_PER_USER) return fail(`上げられる合計 (${Math.round(MEDIA_PER_USER / 1048576)}MB) を超えます。YouTube / Streamable の URL を使ってください`, 413);
+      const d = new Date();
+      const path = `${sid}/${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}/${randomToken().slice(0, 20)}.${ext}`;
+      const r = await fetch(`${SB_URL}/storage/v1/object/upload/sign/${MEDIA_BUCKET}/${path}`, {
+        method: "POST",
+        headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j?.url) return fail("アップロードの準備ができませんでした: " + String(j?.message ?? j?.error ?? r.status), 500);
+      return json({
+        uploadUrl: SB_URL + "/storage/v1" + String(j.url),
+        publicUrl: `${SB_URL}/storage/v1/object/public/${MEDIA_BUCKET}/${path}`,
+      });
     }
     case "deleteMap": {
       const sid = await session(body.token);
