@@ -206,8 +206,9 @@ function renderFilters() {
     `<label class="fopt"><input type="checkbox" data-d="${d.k}" ${st.diffs.has(d.k) ? 'checked' : ''}><span class="sw" style="background:${d.c}"></span><span class="t">${d.l}</span><span class="n">${dn[d.k] || 0}</span></label>`).join('');
   $('fCatList').innerHTML = CATS.map((c) =>
     `<label class="fopt"><input type="checkbox" data-c="${esc(c.k)}" ${st.cats.has(c.k) ? 'checked' : ''}><span class="t">${esc(c.l)}</span><span class="n">${cn[c.k] || 0}</span></label>`).join('');
-  $('tileDiff').classList.toggle('on', st.sort === 'diff');
   $('tileFav').classList.toggle('on', st.favOnly);
+  $('tileFav').setAttribute('aria-pressed', st.favOnly ? 'true' : 'false');
+  $('tileFav').querySelector('i').className = 'ti ' + (st.favOnly ? 'ti-star-filled' : 'ti-star');
 }
 function onFilterChange() {
   lsSet('zg_fdiff', Array.from(st.diffs)); lsSet('zg_fcat', Array.from(st.cats)); lsSet('zg_sort', st.sort);
@@ -234,39 +235,47 @@ function filtered() {
   else list.sort((a, b) => ss(b.addedAt || b.updatedAt).localeCompare(ss(a.addedAt || a.updatedAt)));
   return list;
 }
+// 画像の無いマップに敷く名前 (ze_ と版の表記を外す)
+function coreName(n) {
+  return ss(n).replace(/^z[em]_/i, '').replace(/(_(v\d[\w]*|cs2|p|t|b\d*|fix\w*|final|test))+$/i, '').replace(/_/g, ' ').trim() || ss(n);
+}
+function kvHtml(img, name) {
+  return img ? `<img loading="lazy" src="${img}" alt="">` : `<span class="kv-type" aria-hidden="true">${esc(coreName(name))}</span>`;
+}
 function cardHtml(m) {
   const d = diffMeta(m.difficulty);
-  const imgs = m.thumbs.filter((u) => safeUrl(u)).slice(0, 3);
-  const labels = ['マップ画像', 'ステージ', 'ステージ'];
-  let th = '';
-  for (let i = 0; i < 3; i++) th += imgs[i] ? `<div class="thumb"><img loading="lazy" src="${safeUrl(imgs[i])}" alt=""></div>` : `<div class="thumb empty">${labels[i]}</div>`;
+  const img = m.thumbs.map(safeUrl).find(Boolean);
   const cats = m.categories.map((c) => `<button type="button" class="cat" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
-  const sub = [m.theme && m.theme !== '—' ? m.theme : '', m.length && m.length !== '—' ? 'クリア目安 ' + m.length : ''].filter(Boolean).join(' · ') || '—';
+  const sub = m.theme && m.theme !== '—' ? m.theme : '';
+  const spec = [['ステージ', m.nStages], ['アイテム', m.nItems], ['Tips', m.nTips]].filter((x) => x[1] > 0);
   return `<article class="card" data-id="${esc(m.id)}">
-    <div class="card-head">
-      <span class="mono" style="background:${d.c}">${mono(m.name)}</span>
-      <div class="card-ttl"><a href="#/map/${encodeURIComponent(m.id)}">${esc(m.name)}</a><div>${esc(sub)}</div></div>
-      ${dbadge(m.difficulty)}
-      <button type="button" class="fav ${isFav(m.id) ? 'on' : ''}" data-fav="${esc(m.id)}" aria-label="お気に入り"><i class="ti ${isFav(m.id) ? 'ti-star-filled' : 'ti-star'}"></i></button>
+    <div class="card-kv">${kvHtml(img, m.name)}<span class="dtag" style="--d:${d.c}">${esc(d.l)}</span>
+      <button type="button" class="fav ${isFav(m.id) ? 'on' : ''}" data-fav="${esc(m.id)}" aria-label="${isFav(m.id) ? 'お気に入りから外す' : 'お気に入りに追加'}"><i class="ti ${isFav(m.id) ? 'ti-star-filled' : 'ti-star'}"></i></button></div>
+    <div class="card-body">
+      <a class="card-name" href="#/map/${encodeURIComponent(m.id)}">${esc(m.name)}</a>
+      ${sub ? `<p class="card-sub">${esc(sub)}</p>` : ''}
+      ${spec.length ? `<dl class="card-spec">${spec.map((x) => `<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl>` : ''}
+      ${cats ? `<div class="card-cats">${cats}</div>` : ''}
     </div>
-    <div class="thumbs">${th}</div>
-    <div class="meta">${cats}<span class="m">ステージ ${m.nStages}</span><span class="m">アイテム ${m.nItems}</span><span class="m">Tips ${m.nTips}</span>${m.nBgms ? '<span class="m">BGM</span>' : ''}</div>
   </article>`;
 }
 function renderBrowse() {
   const list = filtered();
-  $('browseTitle').textContent = st.favOnly ? 'お気に入り' : 'マップ';
-  $('browseCnt').textContent = list.length + ' 件';
+  $('browseTitle').textContent = st.favOnly ? 'FAVORITES' : 'MAPS';
+  $('browseTitleJa').textContent = st.favOnly ? 'お気に入り' : 'マップ一覧';
+  $('browseCnt').textContent = list.length;
   document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.sort === st.sort));
   const chips = [];
   st.diffs.forEach((k) => chips.push(`<button type="button" class="chip" data-rmd="${k}">${esc(diffMeta(k).l)}<i class="ti ti-x"></i></button>`));
   st.cats.forEach((k) => chips.push(`<button type="button" class="chip" data-rmc="${esc(k)}">${esc(k)}<i class="ti ti-x"></i></button>`));
-  if (st.favOnly) chips.push('<button type="button" class="chip" data-rmf="1">お気に入りだけ<i class="ti ti-x"></i></button>');
+
   $('activeChips').innerHTML = chips.join('');
   $('activeChips').classList.toggle('hidden', !chips.length);
-  if (!ready) { $('mapGrid').innerHTML = '<div class="empty-box" style="grid-column:1/-1"><b>読み込み中…</b></div>'; $('browseCnt').textContent = ''; return; }
+  if (!ready) { $('mapGrid').innerHTML = '<div class="empty-box" style="grid-column:1/-1">読み込み中</div>'; $('browseCnt').textContent = ''; return; }
   $('mapGrid').innerHTML = list.length ? list.map(cardHtml).join('')
-    : `<div class="empty-box" style="grid-column:1/-1"><b>${maps.length ? '条件に合うマップがありません' : 'マップがまだありません'}</b>${maps.length ? '絞り込みを外してみてください。' : 'データを読めていない場合は、少し待ってから再読み込みしてください。'}</div>`;
+    : `<div class="empty-box" style="grid-column:1/-1">${maps.length
+      ? `<b>条件に合うマップはありません</b>絞り込みや検索の言葉を変えてください。<br><button class="btn" type="button" data-clearall="1">絞り込みを解除</button>`
+      : '<b>マップを読み込めませんでした</b>時間をおいてページを再読み込みしてください。'}</div>`;
 }
 
 // ================= マップ詳細 =================
@@ -401,66 +410,77 @@ function showStagePage(i, p) {
 }
 function drawMap(m, isProposal) {
   const el = $('pgMap');
-  if (!m) { el.innerHTML = '<button class="back" type="button" onclick="location.hash=\'#/\'"><i class="ti ti-arrow-left"></i>一覧へ</button><div class="empty-box"><b>マップが見つかりません</b>削除されたか、URL が違います。</div>'; return; }
+  if (!m) { el.innerHTML = '<button class="back" type="button" onclick="location.hash=\'#/\'"><i class="ti ti-arrow-left"></i>マップ一覧</button><div class="empty-box" style="margin-top:24px"><b>このマップは見つかりません</b>削除されたか、URL が変わっています。</div>'; return; }
   const d = diffMeta(m.difficulty), dr = Math.max(0, DIFFS.filter((x) => !x.legacy).findIndex((x) => x.k === m.difficulty));
   const bar = DIFFS.filter((x) => !x.legacy).map((x, i) => `<span style="${i <= dr && diffRank(m.difficulty) >= 0 ? 'background:' + d.c : ''}"></span>`).join('');
-  const img = safeUrl(m.imageUrl) ? `<img src="${safeUrl(m.imageUrl)}" alt="">` : '';
-  const ws = /^\d{6,12}$/.test(ss(m.workshopId)) ? `<a class="btn sm" href="https://steamcommunity.com/sharedfiles/filedetails/?id=${m.workshopId}" target="_blank" rel="noopener"><i class="ti ti-brand-steam"></i>ワークショップ</a>` : '';
+  const img = safeUrl(m.imageUrl);
+  const ws = /^\d{6,12}$/.test(ss(m.workshopId)) ? `<a href="https://steamcommunity.com/sharedfiles/filedetails/?id=${m.workshopId}" target="_blank" rel="noopener">Steam ワークショップで開く</a>` : '';
+  const shead = (id, en, ja) => `<h2 class="shead" id="sec-${id}"><span class="en">${en}</span><span class="ja">${ja}</span></h2>`;
   const toc = [['ov', '概要']];
   let body = '';
-  if (youtubeId(m.videoUrl)) { toc.push(['vid', '動画']); body += `<h2 class="sec" id="sec-vid"><i class="ti ti-brand-youtube"></i>動画</h2>` + ytEmbed(m.videoUrl); }
+  if (youtubeId(m.videoUrl)) { toc.push(['vid', '動画']); body += '<section class="msec">' + shead('vid', 'MOVIE', '動画') + ytEmbed(m.videoUrl) + '</section>'; }
   if (m.stages.length) {
     toc.push(['st', 'ステージ']);
-    body += `<h2 class="sec" id="sec-st"><i class="ti ti-stairs"></i>ステージ</h2>`;
-    if (m.stages.length > 1) body += '<div class="stage-tabs" role="tablist">' + m.stages.map((s, i) => `<button type="button" class="${i ? '' : 'on'}" data-stage="${i}">${esc(s.name || 'Stage ' + (i + 1))}</button>`).join('') + '</div>';
-    body += m.stages.map((s, i) => stageHtml(s, i)).join('');
+    body += '<section class="msec">' + shead('st', 'STAGE', 'ステージ');
+    if (m.stages.length > 1) body += '<div class="stage-tabs" role="tablist">' + m.stages.map((s, i) => `<button type="button" class="${i ? '' : 'on'}" data-stage="${i}"><b>STAGE ${i + 1}</b><span>${esc(s.name || '')}</span></button>`).join('') + '</div>';
+    body += m.stages.map((s, i) => stageHtml(s, i)).join('') + '</section>';
   }
   if (m.items.length) {
     toc.push(['it', 'アイテム']);
-    body += `<h2 class="sec" id="sec-it"><i class="ti ti-box"></i>アイテム</h2>`;
+    body += '<section class="msec">' + shead('it', 'ITEM', 'アイテム');
     ['human', 'zombie', 'common'].forEach((tk) => {
       const arr = m.items.map((it, ii) => ({ it, ii })).filter((o) => itemTeam(o.it) === tk);
       if (!arr.length) return;
-      body += `<div class="team-head ${tk}"><i class="ti ${TEAM[tk].i}"></i>${TEAM[tk].l}<span class="n">${arr.length}</span></div><div class="items">`;
+      body += `<h3 class="team-head ${tk}"><span class="sw"></span>${TEAM[tk].l}<span class="n">${arr.length}</span></h3><div class="items">`;
       body += arr.map((o) => {
         const first = (o.it.images && o.it.images[0]) || o.it.imageUrl;
         const nv = Array.isArray(o.it.videos) ? o.it.videos.filter((u) => ss(u).trim()).length : 0;
-        return `<button type="button" class="item" data-ii="${o.ii}"><div class="ph">${safeUrl(first) ? `<img src="${safeUrl(first)}" alt="" loading="lazy">` : (nv ? videoThumb(o.it.videos[0]) : '<i class="ti ti-box"></i>')}${nv ? `<span class="vbadge"><i class="ti ti-player-play-filled"></i>${nv > 1 ? nv : ''}</span>` : ''}</div><div class="nm">${esc(o.it.name)}</div><div class="tg">${esc(o.it.cat || 'その他')}</div></button>`;
+        return `<button type="button" class="item ${tk}" data-ii="${o.ii}"><div class="ph">${safeUrl(first) ? `<img src="${safeUrl(first)}" alt="" loading="lazy">` : (nv ? videoThumb(o.it.videos[0]) : '<i class="ti ti-box"></i>')}${nv ? `<span class="vbadge"><i class="ti ti-player-play-filled"></i>${nv > 1 ? nv : ''}</span>` : ''}</div><div class="nm">${esc(o.it.name)}</div><div class="tg">${esc(o.it.cat || 'その他')}</div></button>`;
       }).join('') + '</div>';
     });
+    body += '</section>';
   }
   if (m.tips.length) {
     toc.push(['tp', 'Tips']);
-    body += `<h2 class="sec" id="sec-tp"><i class="ti ti-bulb"></i>Tips</h2><div class="tips">` + m.tips.map((t, i) => {
-      const style = (t.fontSize ? `font-size:${Math.min(24, Math.max(10, t.fontSize | 0))}px;` : '') + (/^#[0-9a-f]{3,8}$/i.test(t.textColor || '') ? `color:${t.textColor};` : '');
-      return `<div class="tip"><div class="tip-b"><span class="tip-n">${String(i + 1).padStart(2, '0')}</span><div class="ttext" style="${style}">${mdHtml(t.text)}</div></div>${safeUrl(t.imageUrl) ? `<img class="timg" src="${safeUrl(t.imageUrl)}" alt="">` : ''}</div>`;
-    }).join('') + '</div>';
+    body += '<section class="msec">' + shead('tp', 'TIPS', '攻略のコツ') + '<ul class="tips">' + m.tips.map((t) => {
+      // 13px は入力欄の初期値なので、本文の大きさに合わせる
+      const fs = t.fontSize | 0, style = (fs && fs !== 13 ? `font-size:${Math.min(24, Math.max(11, fs))}px;` : '') + (/^#[0-9a-f]{3,8}$/i.test(t.textColor || '') ? `color:${t.textColor};` : '');
+      return `<li class="tip"><div class="ttext" style="${style}">${mdHtml(t.text)}</div>${safeUrl(t.imageUrl) ? `<img class="timg" src="${safeUrl(t.imageUrl)}" alt="">` : ''}</li>`;
+    }).join('') + '</ul></section>';
   }
-  if (m.bgms.length) { toc.push(['bgm', 'BGM']); body += `<h2 class="sec" id="sec-bgm"><i class="ti ti-music"></i>BGM</h2><div class="bgm-list">` + m.bgms.map(bgmHtml).join('') + '</div>'; }
+  if (m.bgms.length) { toc.push(['bgm', 'BGM']); body += '<section class="msec">' + shead('bgm', 'BGM', '使われている曲') + '<div class="bgm-list">' + m.bgms.map(bgmHtml).join('') + '</div></section>'; }
 
   let actions;
   if (isProposal) {
-    actions = `<div class="ebanner" style="margin-top:20px">「${esc(m.proposalForName || m.proposalFor)}」への編集提案のプレビューです${m.submitter ? ' (申請: ' + esc(m.submitter) + ')' : ''}</div>
+    actions = `<div class="ebanner">「${esc(m.proposalForName || m.proposalFor)}」への編集提案のプレビュー${m.submitter ? '（申請: ' + esc(m.submitter) + '）' : ''}</div>
       <div class="actions"><button class="btn danger" type="button" data-act="rejectProp">却下</button><button class="btn acc" type="button" data-act="approveProp">この内容で反映</button></div>`;
   } else {
     actions = `<div class="actions"><button class="btn" type="button" data-act="discord"><i class="ti ti-brand-discord"></i>Discord に共有</button><button class="btn" type="button" data-act="copy"><i class="ti ti-link"></i>URL をコピー</button><a class="btn acc" href="#/edit/${encodeURIComponent(m.id)}"><i class="ti ti-pencil"></i>${auth.admin ? '編集' : '編集を提案'}</a>${auth.admin ? '<button class="btn danger" type="button" data-act="delete"><i class="ti ti-trash"></i>削除</button>' : ''}</div>`;
   }
-  el.innerHTML = `<button class="back" type="button" data-act="back"><i class="ti ti-arrow-left"></i>一覧へ</button>
-    <div class="panel">
-      <div class="d-top" id="sec-ov">
-        <div class="d-info">
-          <div class="d-name">${esc(m.name)}</div>
-          <div class="d-badges">${dbadge(m.difficulty)}${m.categories.map((c) => `<a class="chip" href="#/" data-cat="${esc(c)}">${esc(c)}</a>`).join('')}${m.length && m.length !== '—' ? `<span class="num" style="font-size:13px"><i class="ti ti-clock"></i> ${esc(m.length)}</span>` : ''}${m.theme && m.theme !== '—' ? `<span style="font-size:13px;color:var(--mut)">${esc(m.theme)}</span>` : ''}${ws}</div>
-          ${diffRank(m.difficulty) >= 0 && !d.legacy ? `<div class="dbar">${bar}</div>` : ''}
-          <div class="d-desc">${esc(m.desc || '')}</div>
-          ${toc.length > 1 ? '<div class="toc">' + toc.map((t) => `<button type="button" data-jump="sec-${t[0]}">${t[1]}</button>`).join('') + '</div>' : ''}
+  const spec = [`<div><dt>難易度</dt><dd>${diffRank(m.difficulty) >= 0 && !d.legacy ? `<span class="gauge" aria-hidden="true">${bar}</span>` : ''}<span class="dname" style="color:${d.c}">${esc(d.l)}</span></dd></div>`];
+  if (m.length && m.length !== '—') spec.push(`<div><dt>クリア目安</dt><dd>${esc(m.length)}</dd></div>`);
+  if (m.categories.length) spec.push(`<div><dt>カテゴリ</dt><dd>${m.categories.map((c) => `<a class="cat" href="#/" data-cat="${esc(c)}" style="display:inline-flex;align-items:center">${esc(c)}</a>`).join('')}</dd></div>`);
+  if (ws) spec.push(`<div><dt>配布</dt><dd>${ws}</dd></div>`);
+  if (m.author) spec.push(`<div><dt>作者</dt><dd>${esc(m.author)}</dd></div>`);
+  el.innerHTML = `<div class="mhero ${img ? '' : 'noimg'}">
+      <div class="mhero-kv">${kvHtml(img, m.name)}</div>
+      <div class="mhero-in">
+        <button class="back" type="button" data-act="back"><i class="ti ti-arrow-left"></i>マップ一覧</button>
+        <div class="mhero-txt">
+          <span class="dtag" style="--d:${d.c}">${esc(d.l)}</span>
+          <h1 class="mname">${esc(m.name)}</h1>
+          ${m.theme && m.theme !== '—' ? `<p class="mtheme">${esc(m.theme)}</p>` : ''}
         </div>
-        ${img ? `<div class="d-img">${img}</div>` : ''}
       </div>
-      ${body}
-      <div id="autoRec"></div>
-      ${actions}
-    </div>`;
+    </div>
+    ${toc.length > 1 ? '<nav class="lnav" aria-label="このページの中"><div class="lnav-in toc">' + toc.map((t) => `<button type="button" data-jump="sec-${t[0]}">${t[1]}</button>`).join('') + '</div></nav>' : ''}
+    <section class="msec ovw" id="sec-ov">
+      <dl class="spec">${spec.join('')}</dl>
+      <p class="mdesc ${m.desc ? '' : 'empty'}">${m.desc ? esc(m.desc) : '概要はまだ書かれていません。'}</p>
+    </section>
+    ${body}
+    <div class="msec" id="autoRec"></div>
+    <div class="msec">${actions}</div>`;
   if (!isProposal) loadAutoRec(m);
   el.onclick = (e) => {
     const t = e.target.closest('[data-act],[data-stage],[data-ii],[data-jump],[data-cat],[data-sp],[data-spn],[data-spg]');
@@ -500,25 +520,25 @@ function loadAutoRec(m) {
     if (location.hash !== want || !rows || !rows[0] || !$('autoRec')) return;
     const a = rows[0].data || {}, at = rows[0].updated_at;
     const ymd = (sec) => { if (!sec) return ''; const d = new Date(sec * 1000); return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate(); };
-    let h = `<h2 class="sec" id="sec-auto"><i class="ti ti-server-2"></i>サーバーの記録<span style="font-size:12px;color:var(--mut);font-weight:500">　ZE Kit が自動で記録 · ${esc(new Date(at).toLocaleString('ja-JP'))} 更新</span></h2>`;
+    let h = `<h2 class="shead" id="sec-auto"><span class="en">RECORD</span><span class="ja">サーバーの記録</span><span class="sub">サーバーが自動で記録しています。最終更新 ${esc(new Date(at).toLocaleString('ja-JP'))}</span></h2>`;
     h += `<div class="stats" style="margin-top:0"><div class="stat"><div class="k">遊ばれたラウンド</div><div class="v">${a.rounds | 0}</div></div><div class="stat"><div class="k">クリア</div><div class="v">${a.wins | 0}</div></div><div class="stat hl"><div class="k">クリア率</div><div class="v">${pct(a.wins | 0, a.rounds | 0)}%</div></div><div class="stat"><div class="k">ボス</div><div class="v">${(a.bosses || []).length}</div></div></div>`;
     const stg = (a.stages || []).filter((x) => x.plays > 0);
     if (stg.length) {
-      h += '<h3 class="sec" style="font-size:15px;margin-top:20px"><i class="ti ti-stairs"></i>ステージ別のクリア率</h3><div class="panel tbl-wrap" style="padding:8px 14px"><table class="rank"><thead><tr><th>ステージ</th><th>クリア率</th><th>クリア / 挑戦</th><th>サーバー初クリア</th></tr></thead><tbody>' +
-        stg.map((x) => { const v = pct(x.wins, x.plays); return `<tr><td style="font-weight:700">${esc(x.name)}</td><td><div class="rate"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div></td><td class="num">${x.wins} / ${x.plays}</td><td style="font-size:12px;color:var(--tx2)">${x.firstClear ? esc(ymd(x.firstClear)) + ' · ' + esc((x.firstBy || []).slice(0, 4).join(', ')) : '<span style="color:var(--mut)">まだ</span>'}</td></tr>`; }).join('') + '</tbody></table></div>';
+      h += '<h3 class="subh">ステージ別のクリア率</h3><div class="tbl-wrap"><table class="rank"><thead><tr><th>ステージ</th><th>クリア率</th><th>クリア / 挑戦</th><th>サーバー初クリア</th></tr></thead><tbody>' +
+        stg.map((x) => { const v = pct(x.wins, x.plays); return `<tr><td style="font-weight:700">${esc(x.name)}</td><td><div class="rate"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div></td><td class="num">${x.wins} / ${x.plays}</td><td style="font-size:12px;color:var(--tx2)">${x.firstClear ? esc(ymd(x.firstClear)) + '　' + esc((x.firstBy || []).slice(0, 4).join(', ')) : '<span style="color:var(--mut)">まだ</span>'}</td></tr>`; }).join('') + '</tbody></table></div>';
     }
     const bs = a.bosses || [];
     if (bs.length) {
-      h += '<h3 class="sec" style="font-size:15px;margin-top:20px"><i class="ti ti-skull"></i>ボス</h3><div class="stats" style="margin-top:0">' +
-        bs.map((b) => `<div class="stat"><div class="k">${esc(b.stage || '')}</div><div class="v" style="font-size:17px">${esc(b.name)}</div><div class="s">最大 HP ${Number(b.hp || 0).toLocaleString()} · 撃破 ${b.kills | 0} / ${b.fights | 0} 回</div></div>`).join('') + '</div>';
+      h += '<h3 class="subh">ボス</h3><div class="stats" style="margin-top:0">' +
+        bs.map((b) => `<div class="stat"><div class="k">${esc(b.stage || '')}</div><div class="v" style="font-size:17px">${esc(b.name)}</div><div class="s">最大 HP ${Number(b.hp || 0).toLocaleString()}　撃破 ${b.kills | 0} / ${b.fights | 0} 回</div></div>`).join('') + '</div>';
     }
     const its = a.items || [];
     if (its.length) {
-      h += `<h3 class="sec" style="font-size:15px;margin-top:20px"><i class="ti ti-box"></i>EntWatch のアイテム (${its.length})</h3><div class="brk">` +
-        its.map((it) => { const tk = it.team === 'zombie' ? 'zombie' : it.team === 'human' ? 'human' : ''; return `<div class="r" style="align-items:flex-start;flex-direction:column;gap:4px"><span class="l" style="width:auto">${tk ? `<i class="ti ${TEAM[tk].i}" style="color:${tk === 'zombie' ? '#ff9494' : '#7fc0ff'}"></i>` : ''}${esc(it.name)}</span>${(it.effects || []).length ? `<span style="font-size:12px;color:var(--mut)">${esc(it.effects.join(' / '))}</span>` : ''}</div>`; }).join('') + '</div>';
+      h += `<h3 class="subh">EntWatch のアイテム（${its.length}）</h3><div class="brk">` +
+        its.map((it) => { const tk = it.team === 'zombie' ? 'zombie' : it.team === 'human' ? 'human' : ''; return `<div class="r" style="align-items:flex-start;flex-direction:column;gap:4px"><span class="l" style="width:auto">${tk ? `<i class="ti ${TEAM[tk].i}" style="color:var(--${tk})"></i>` : ''}${esc(it.name)}</span>${(it.effects || []).length ? `<span style="font-size:12px;color:var(--mut)">${esc(it.effects.join(' / '))}</span>` : ''}</div>`; }).join('') + '</div>';
     }
     $('autoRec').innerHTML = h;
-    const toc = document.querySelector('#pgMap .toc');
+    const toc = document.querySelector('#pgMap .lnav-in');
     if (toc && !toc.querySelector('[data-jump="sec-auto"]')) toc.insertAdjacentHTML('beforeend', '<button type="button" data-jump="sec-auto">サーバーの記録</button>');
   }).catch(() => {});
 }
@@ -604,8 +624,8 @@ function rejectProposal(id) {
 function renderAdmin() {
   const pend = maps.filter((m) => m.status === 'pending');
   let h = '';
-  h += pend.map((m) => `<div class="pend"><b>${esc(m.name)}</b><div class="mt">新しいマップ · ${esc(diffMeta(m.difficulty).l)}${m.submitter ? ' · ' + esc(m.submitter) : ''}${m.workshopId ? ' · WS ' + esc(m.workshopId) : ''}</div><div class="bt"><button class="btn sm acc" type="button" data-ap="${esc(m.id)}">承認</button><a class="btn sm" href="#/map/${encodeURIComponent(m.id)}" data-closeadmin="1">見る</a><a class="btn sm" href="#/edit/${encodeURIComponent(m.id)}" data-closeadmin="1">編集</a><button class="btn sm danger" type="button" data-rj="${esc(m.id)}">削除</button></div></div>`).join('');
-  h += proposals.map((p) => `<div class="pend"><b>${esc(p.name)}</b><div class="mt">編集提案 → ${esc(p.proposalForName || p.proposalFor)}${findMap(p.proposalFor) ? '' : ' (元のマップは削除済み)'}${p.submitter ? ' · ' + esc(p.submitter) : ''}</div><div class="bt"><button class="btn sm acc" type="button" data-pap="${esc(p.id)}">反映</button><a class="btn sm" href="#/proposal/${encodeURIComponent(p.id)}" data-closeadmin="1">内容を見る</a><button class="btn sm danger" type="button" data-prj="${esc(p.id)}">却下</button></div></div>`).join('');
+  h += pend.map((m) => `<div class="pend"><b>${esc(m.name)}</b><div class="mt">新しいマップ　${esc(diffMeta(m.difficulty).l)}${m.submitter ? '　申請: ' + esc(m.submitter) : ''}${m.workshopId ? '　WS ' + esc(m.workshopId) : ''}</div><div class="bt"><button class="btn sm acc" type="button" data-ap="${esc(m.id)}">承認</button><a class="btn sm" href="#/map/${encodeURIComponent(m.id)}" data-closeadmin="1">見る</a><a class="btn sm" href="#/edit/${encodeURIComponent(m.id)}" data-closeadmin="1">編集</a><button class="btn sm danger" type="button" data-rj="${esc(m.id)}">削除</button></div></div>`).join('');
+  h += proposals.map((p) => `<div class="pend"><b>${esc(p.name)}</b><div class="mt">編集提案 → ${esc(p.proposalForName || p.proposalFor)}${findMap(p.proposalFor) ? '' : ' (元のマップは削除済み)'}${p.submitter ? '　申請: ' + esc(p.submitter) : ''}</div><div class="bt"><button class="btn sm acc" type="button" data-pap="${esc(p.id)}">反映</button><a class="btn sm" href="#/proposal/${encodeURIComponent(p.id)}" data-closeadmin="1">内容を見る</a><button class="btn sm danger" type="button" data-prj="${esc(p.id)}">却下</button></div></div>`).join('');
   $('adminList').innerHTML = h || '<p class="hint">承認待ちの申請・編集提案はありません。</p>';
 }
 
@@ -647,22 +667,22 @@ function buildStageEditor() {
     </div>`;
   el.innerHTML = stageItems.map((sg, i) => `<div class="ecard"><div class="ecard-h"><span class="lbl">STAGE ${i + 1}</span><button class="x-btn" type="button" data-del="${i}">× 削除</button></div><div class="ecard-b">
     <input class="fi" data-f="name" data-i="${i}" placeholder="ステージ名" value="${esc(sg.name)}">
-    <input class="fi" data-f="caption" data-i="${i}" placeholder="ひとこと (例: 最初の防衛。扉が開くまで 40 秒)" value="${esc(sg.caption)}">
+    <input class="fi" data-f="caption" data-i="${i}" placeholder="ステージの要点を一行で" value="${esc(sg.caption)}">
     ${sg.pages.map((pg, p) => { const k = i + ':' + p; return `<div class="pcard">
       <div class="pcard-h"><span class="lbl">ページ ${p + 1}</span><span class="pc-act">${p ? `<button class="rte-b" type="button" data-pup="${k}" title="上へ"><i class="ti ti-arrow-up"></i></button>` : ''}${p < sg.pages.length - 1 ? `<button class="rte-b" type="button" data-pdown="${k}" title="下へ"><i class="ti ti-arrow-down"></i></button>` : ''}${sg.pages.length > 1 ? `<button class="x-btn" type="button" data-pdel="${k}">× ページを削除</button>` : ''}</span></div>
-      <input class="fi" data-pf="title" data-ip="${k}" placeholder="ページのタイトル (任意。例: ルート / ボス戦 / 裏技)" value="${esc(pg.title)}">
+      <input class="fi" data-pf="title" data-ip="${k}" placeholder="ページのタイトル" value="${esc(pg.title)}">
       <div class="flabel">画像 (${pg.images.length} 枚)</div>
       <div class="imgs">${pg.images.map((u, g) => `<div class="im"><img src="${safeUrl(u)}" alt=""><button type="button" data-smdel="sim:${k}:${g}" aria-label="削除">×</button></div>`).join('')}</div>
       ${mediaRow('sim', k)}
       <div class="flabel">説明</div>
       ${tb(k)}
-      <textarea class="rte-ta" data-pbody="${k}" placeholder="## 流れ&#10;1. スタートから右の通路へ&#10;## 人間&#10;- 扉の前で 40 秒防衛">${esc(pg.body)}</textarea>
+      <textarea class="rte-ta" data-pbody="${k}" placeholder="説明。## で見出し、- で箇条書きになります">${esc(pg.body)}</textarea>
       <div class="rte-prev ttext" id="spv_${i}_${p}">${mdHtml(pg.body, true)}</div>
       <div class="flabel">動画 (${pg.videos.length} 本)</div>
       <div class="imgs">${pg.videos.map((u, g) => `<div class="im vim">${videoThumb(u)}<button type="button" data-smdel="svid:${k}:${g}" aria-label="削除">×</button></div>`).join('')}</div>
       ${mediaRow('svid', k)}
     </div>`; }).join('')}
-    <button class="add-btn" type="button" data-padd="${i}">＋ ページを追加</button>
+    <button class="add-btn" type="button" data-padd="${i}">ページを追加</button>
   </div></div>`).join('');
   const at = (k) => { const [i, p] = k.split(':').map(Number); return { i, p, pg: stageItems[i].pages[p] }; };
   el.oninput = (e) => {
@@ -694,7 +714,7 @@ function mediaRow(kind, ref) {
   const vid = kind === 'svid' || kind === 'ivid';
   return `<div class="mrow" data-mkind="${kind}" data-mref="${ref}">
     <label class="btn sm"><i class="ti ti-folder-open"></i>ファイル<input type="file" accept="${vid ? 'video/mp4,video/webm,video/quicktime' : 'image/*'}" multiple hidden></label>
-    <input class="fi" placeholder="${vid ? 'URL を貼り付け (YouTube / Streamable / mp4) か、動画ファイルをここへドロップ' : 'URL か画像を貼り付け (Ctrl+V) / ここへドロップ'}">
+    <input class="fi" placeholder="${vid ? 'YouTube・Streamable・mp4 の URL を貼り付け、またはファイルをドロップ' : '画像か画像の URL を貼り付け、またはドロップ'}">
     <button class="btn sm" type="button" data-madd="1">追加</button>
   </div>`;
 }
@@ -707,11 +727,11 @@ function mediaTarget(kind, ref) {
 }
 function mediaAddUrl(kind, ref, u) {
   u = ss(u).trim(); if (!u) return false;
-  if (!/^https?:\/\//i.test(u)) { toast('https:// で始まる URL を入れてください (ファイルは「ファイル」ボタンか、ここへドロップ)'); return false; }
+  if (!/^https?:\/\//i.test(u)) { toast('URL は https:// から入力します。ファイルは「ファイル」から選べます'); return false; }
   const vid = kind === 'svid' || kind === 'ivid';
   if (vid && !isVideoUrl(u)) toast('YouTube / Streamable / mp4 以外は「動画を開く」リンクになります');
   const tg = mediaTarget(kind, ref); if (!tg) return false;
-  if (tg.arr.length >= 20) { toast('20 個までです'); return false; }
+  if (tg.arr.length >= 20) { toast('1 か所に追加できるのは 20 個までです'); return false; }
   tg.arr.push(u); tg.redraw(); return true;
 }
 function uploadMedia(file) {
@@ -733,7 +753,7 @@ function mediaAddFiles(kind, ref, files) {
     let job;
     if (auth.token) { toast('アップロード中… (' + mb + 'MB)'); loading(true); job = uploadMedia(f).finally(() => loading(false)); }
     else if (!vid) job = new Promise((res) => readFile(f, 3 << 20, res));   // ログインなし: 画像は今までどおりページに埋め込む (3MB まで)
-    else { toast('動画ファイルを上げるには Steam でログインしてください (URL なら貼れます)'); return; }
+    else { toast('動画ファイルのアップロードには Steam ログインが必要です。URL は貼り付けできます'); return; }
     job.then((u) => { const tg = mediaTarget(kind, ref); if (tg) { tg.arr.push(u); tg.redraw(); toast(vid ? '動画を追加しました' : '画像を追加しました'); } }).catch((e) => toast(e.message));
   });
 }
@@ -767,9 +787,9 @@ document.addEventListener('drop', (e) => {
   else { const u = (dt.getData('text/uri-list') || dt.getData('text') || '').trim(); if (u) mediaAddUrl(row.dataset.mkind, row.dataset.mref, u.split('\n')[0]); }
 });
 function buildCatBox() {
-  $('catBox').innerHTML = `<div class="flabel" style="margin:0">アイテムの分類 (名前を押すと変更 / × で削除)</div><div class="cat-tags" id="catTags"></div><div class="frow"><input class="fi" id="catInp" placeholder="新しい分類"><button class="btn" type="button" id="catAdd">追加</button></div>`;
+  $('catBox').innerHTML = `<div class="flabel" style="margin:0">アイテムの分類（名前を押すと変更、× で削除）</div><div class="cat-tags" id="catTags"></div><div class="frow"><input class="fi" id="catInp" placeholder="新しい分類"><button class="btn" type="button" id="catAdd">追加</button></div>`;
   buildCatTags();
-  $('catAdd').onclick = () => { const v = $('catInp').value.trim(); if (!v) return; if (mapCats.indexOf(v) >= 0) { toast('もうあります'); return; } mapCats.push(v); $('catInp').value = ''; buildCatTags(); buildItemEditor(); };
+  $('catAdd').onclick = () => { const v = $('catInp').value.trim(); if (!v) return; if (mapCats.indexOf(v) >= 0) { toast('その分類はすでにあります'); return; } mapCats.push(v); $('catInp').value = ''; buildCatTags(); buildItemEditor(); };
   $('catInp').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('catAdd').click(); } };
 }
 function buildCatTags() {
@@ -786,7 +806,7 @@ function buildItemEditor() {
       <select class="fsel" data-f="team" data-i="${i}" aria-label="陣営">${['human', 'zombie', 'common'].map((t) => `<option value="${t}" ${itemTeam(it) === t ? 'selected' : ''}>${TEAM[t].l}</option>`).join('')}</select>
       <select class="fsel" data-f="cat" data-i="${i}" aria-label="分類">${opts(it.cat)}</select></div>
     <textarea class="fta" data-f="desc" data-i="${i}" placeholder="効果" style="min-height:60px">${esc(it.desc)}</textarea>
-    <div class="frow"><input class="fi" data-f="duration" data-i="${i}" placeholder="効果時間 (例: 5秒)" value="${esc(it.duration)}"><input class="fi" data-f="cooldown" data-i="${i}" placeholder="クールダウン (例: 60秒)" value="${esc(it.cooldown)}"></div>
+    <div class="frow"><input class="fi" data-f="duration" data-i="${i}" placeholder="効果時間" value="${esc(it.duration)}"><input class="fi" data-f="cooldown" data-i="${i}" placeholder="クールダウン" value="${esc(it.cooldown)}"></div>
     <div class="flabel">画像 / GIF (${it.images.length} 枚)</div>
     <div class="imgs">${it.images.map((u, gi) => `<div class="im"><img src="${safeUrl(u)}" alt=""><button type="button" data-imdel="${i}:${gi}" aria-label="削除">×</button></div>`).join('')}</div>
     ${mediaRow('iimg', i)}
@@ -812,10 +832,10 @@ function buildItemEditor() {
 }
 function buildBgmEditor() {
   const el = $('bgmEditor');
-  el.innerHTML = bgmItems.map((b, i) => `<div class="ecard"><div class="ecard-h"><span class="lbl">BGM ${i + 1}${b.url ? ' · ' + esc(SVC[detectService(b.url)] || '') : ''}</span><button class="x-btn" type="button" data-del="${i}">× 削除</button></div><div class="ecard-b">
+  el.innerHTML = bgmItems.map((b, i) => `<div class="ecard"><div class="ecard-h"><span class="lbl">BGM ${i + 1}${b.url ? '　' + esc(SVC[detectService(b.url)] || '') : ''}</span><button class="x-btn" type="button" data-del="${i}">× 削除</button></div><div class="ecard-b">
     <input class="urlfield" data-f="url" data-i="${i}" placeholder="Spotify / YouTube Music などの URL" value="${esc(b.url)}">
     <div class="frow"><input class="fi" data-f="title" data-i="${i}" placeholder="曲名 (任意)" value="${esc(b.title)}"><input class="fi" data-f="artist" data-i="${i}" placeholder="アーティスト (任意)" value="${esc(b.artist)}"></div>
-    <input class="urlfield" data-f="timing" data-i="${i}" placeholder="流れるところ (例: ボス戦)" value="${esc(b.timing)}">
+    <input class="urlfield" data-f="timing" data-i="${i}" placeholder="流れる場面" value="${esc(b.timing)}">
     <div class="frow"><label class="btn sm">サムネイル<input type="file" accept="image/*" data-file="${i}" hidden></label><input class="urlfield" data-f="thumb" data-i="${i}" placeholder="サムネイル URL (任意)" value="${esc(/^https?:/.test(b.thumb || '') ? b.thumb : '')}" style="flex:1"></div>
     <div>${b.url ? bgmHtml(b) : ''}</div>
   </div></div>`).join('');
@@ -916,7 +936,7 @@ function resetForm() {
   fillDiffSelect('normal'); fillCatPick([]);
   $('imgFilePrev').classList.add('hidden'); $('imgUrlPrev').innerHTML = ''; $('imgFileInp').value = ''; $('videoPrev').innerHTML = '';
   $('editBanner').classList.add('hidden');
-  $('editTitle').innerHTML = '<i class="ti ti-map-plus"></i>マップを追加';
+  $('editTitle').textContent = 'マップを追加'; $('editDisp').textContent = 'ENTRY';
   $('btnSave').textContent = auth.admin ? '保存して公開' : '追加を申請';
   setImgMode('file');
   tipItems = []; itemItems = []; stageItems = []; bgmItems = []; mapCats = DEFAULT_ITEM_CATS.slice();
@@ -946,7 +966,7 @@ function fillEdit(m, id) {
   tipItems = m.tips.map((t) => ({ text: t.text || '', imageUrl: t.imageUrl || '', imgMode: mode(t.imageUrl), fontSize: t.fontSize || 13, fontFamily: t.fontFamily || '', textColor: t.textColor || '' }));
   buildCatBox(); buildItemEditor(); buildStageEditor(); buildBgmEditor(); buildTipEditor();
   $('editBanner').textContent = '編集中: ' + m.name; $('editBanner').classList.remove('hidden');
-  $('editTitle').innerHTML = '<i class="ti ti-pencil"></i>マップを編集';
+  $('editTitle').textContent = 'マップを編集'; $('editDisp').textContent = 'EDIT';
   $('btnSave').textContent = auth.admin ? '更新' : '編集を申請';
 }
 function collectForm() {
@@ -1008,7 +1028,7 @@ function confirmSubmit() {
   lsSet('zg_nick', nm);
   const o = Object.assign(pendingSubmit, { submitter: nm });
   closeModal('submitModal');
-  saveRow(o).then(() => { pendingSubmit = null; toast('申請しました。管理人が確認します'); location.hash = '#/'; return loadAll(); })
+  saveRow(o).then(() => { pendingSubmit = null; toast('申請を受け付けました。管理人の確認後に公開されます'); location.hash = '#/'; return loadAll(); })
     .catch((e) => toast('申請できませんでした: ' + e.message));
 }
 
@@ -1040,7 +1060,7 @@ function renderRank() {
   loadPlayers().then((ps) => {
     const rows = ps.map((p) => Object.assign({ p }, rw(p, rankTab))).filter((x) => x.r >= RANK_MIN)
       .sort((a, b) => pct(b.w, b.r) - pct(a.w, a.r) || b.w - a.w || b.r - a.r).slice(0, 100);
-    if (!rows.length) { $('rankBody').innerHTML = '<div class="empty-box"><b>まだランキングに載る人がいません</b>ZE Kit のサーバーで遊ぶと、ここに戦績が出ます。</div>'; return; }
+    if (!rows.length) { $('rankBody').innerHTML = '<div class="empty-box"><b>ランキングに載るプレイヤーはまだいません</b>記録しているサーバーで遊ぶと、ここに戦績が載ります。</div>'; return; }
     $('rankBody').innerHTML = `<table class="rank"><thead><tr><th>#</th><th>プレイヤー</th><th>勝率</th><th>勝ち / ラウンド</th></tr></thead><tbody>` +
       rows.map((x, i) => { const v = pct(x.w, x.r); return `<tr class="row" data-sid="${esc(x.p.steamid)}"><td class="no">${i + 1}</td><td><div class="who">${avatarHtml(x.p)}<span class="nm">${esc(x.p.name || x.p.steamid)}</span>${x.p.sel_title ? `<span class="ttl">${esc(x.p.sel_title)}</span>` : ''}</div></td><td><div class="rate"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div></td><td class="num">${x.w} / ${x.r}</td></tr>`; }).join('') + '</tbody></table>';
   });
@@ -1050,7 +1070,7 @@ function renderRank() {
 function renderPlayer(sid, isMe) {
   const el = $('pgPlayer');
   if (isMe && !auth.steamid) {
-    el.innerHTML = `<div class="panel" style="text-align:center;padding:48px 20px"><h1 style="font-size:22px;margin-bottom:10px">マイページ</h1><p class="hint">Steam でログインすると、遊んだ時間・勝ち数・称号・クレジットが見られます。称号もここで付け替えられます。</p><button class="btn acc" type="button" id="loginBtn2"><i class="ti ti-brand-steam"></i>Steam でログイン</button></div>`;
+    el.innerHTML = `<div class="phead"><h1 class="disp">MY PAGE</h1><p class="phead-ja">マイページ</p></div><p class="hint" style="max-width:60ch;margin-bottom:24px">Steam でログインすると、プレイ時間、勝ち数、称号、クレジットを確認できます。称号の付け替えもここで行えます。</p><button class="cta" type="button" id="loginBtn2"><i class="ti ti-brand-steam"></i>Steam でログイン</button>`;
     $('loginBtn2').onclick = login; return;
   }
   if (isMe) sid = auth.steamid;
@@ -1065,11 +1085,11 @@ function renderPlayer(sid, isMe) {
       <a class="btn" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(name + ' の ZE 戦績 — 勝率 ' + (p ? pct(p.wins, p.rounds) : 0) + '%')}&url=${encodeURIComponent(shareUrl)}"><i class="ti ti-brand-x"></i>ポスト</a>
       ${isMe ? '<button class="btn danger" type="button" id="logoutBtn"><i class="ti ti-logout"></i>ログアウト</button>' : ''}</div>`;
     if (!p || !(p.rounds > 0)) {
-      el.innerHTML = `<div class="panel">${head}<div class="empty-box" style="margin-top:20px"><b>まだサーバーで遊んだ記録がありません</b>ZE Kit のサーバーで遊ぶと、ここに戦績が出ます (同じ Steam アカウントで)。</div></div>`;
+      el.innerHTML = `<div class="panel">${head}<div class="empty-box" style="margin-top:20px"><b>サーバーでの記録はまだありません</b>記録しているサーバーに同じ Steam アカウントで入ると、ここに戦績が載ります。</div></div>`;
     } else {
       const s = p.stats || {};
       const dget = (k) => (s.diff || {})[k] || {}, cget = (k) => (s.cat || {})[k] || {};
-      const tile = (k, x, hl) => `<div class="stat ${hl ? 'hl' : ''}"><div class="k">${esc(k)}</div><div class="v">${x.w | 0}<span style="font-size:13px;color:var(--mut)"> 勝</span></div><div class="s">${x.r | 0} ラウンド · ${pct(x.w | 0, x.r | 0)}%</div></div>`;
+      const tile = (k, x, hl) => `<div class="stat ${hl ? 'hl' : ''}"><div class="k">${esc(k)}</div><div class="v">${x.w | 0}<span style="font-size:13px;color:var(--mut)"> 勝</span></div><div class="s">${x.r | 0} ラウンド中　${pct(x.w | 0, x.r | 0)}%</div></div>`;
       const brk = (label, color, x) => { const v = pct(x.w | 0, x.r | 0); return `<div class="r"><span class="l">${color ? `<span class="sw" style="background:${color}"></span>` : ''}${esc(label)}</span><div class="rate" style="flex:1;min-width:0"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div><span class="num" style="font-size:12px">${x.w | 0}/${x.r | 0}</span></div>`; };
       el.innerHTML = `<div class="panel">${head}
         <div class="stats">
@@ -1085,7 +1105,7 @@ function renderPlayer(sid, isMe) {
         <div class="brk">${DIFFS.filter((d) => !d.legacy).map((d) => brk(d.l, d.c, dget(d.k))).join('')}</div>
         <h2 class="sec"><i class="ti ti-category"></i>カテゴリ別</h2>
         <div class="brk">${CATS.map((c) => brk(c.k, '', cget(c.k))).join('')}</div>
-        <h2 class="sec"><i class="ti ti-award"></i>称号${isMe ? '<span style="font-size:12px;color:var(--mut);font-weight:500">　押すと付け替えます (ゲームの中にも反映)</span>' : ''}</h2>
+        <h2 class="sec"><i class="ti ti-award"></i>称号${isMe ? '<span style="font-size:13px;color:var(--mut);font-weight:400">選ぶと付け替わり、ゲーム内にも反映されます</span>' : ''}</h2>
         <div class="titles" id="titleGrid">${TITLES.map(([t, d]) => { const own = (p.titles || []).indexOf(t) >= 0; const tag = isMe && own ? 'button type="button"' : 'div'; return `<${tag} class="tcard2 ${own ? 'own' : 'lock'} ${sel === t ? 'sel' : ''}" data-title="${esc(t)}"><b>${own ? '' : '<i class="ti ti-lock"></i> '}${esc(t)}</b><span>${esc(d)}</span></${isMe && own ? 'button' : 'div'}>`; }).join('')}
           ${isMe ? `<button type="button" class="tcard2 ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span></button>` : ''}</div>
       </div>`;
@@ -1118,6 +1138,10 @@ const route = { page: '', prev: '' };
 let ready = false;
 const PAGES = ['pgBrowse', 'pgMap', 'pgEdit', 'pgRank', 'pgPlayer'];
 function show(pg) { PAGES.forEach((p) => $(p).classList.toggle('hidden', p !== pg)); }
+function markNav() {
+  document.body.dataset.page = route.page;
+  document.querySelectorAll('.gnav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === (route.page === 'map' ? 'browse' : route.page)));
+}
 function onRoute() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
   const [a, ...rest_] = h.split('/');
@@ -1134,6 +1158,7 @@ function onRoute() {
   else if (a === 'me') { route.page = 'me'; show('pgPlayer'); renderPlayer(null, true); }
   else if (a === 'player' && /^\d{17}$/.test(arg)) { route.page = 'player'; show('pgPlayer'); renderPlayer(arg, arg === auth.steamid); }
   else { route.page = 'browse'; show('pgBrowse'); renderBrowse(); }
+  markNav();
   document.title = ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧') + ' - ZE GUIDE';
 }
 window.addEventListener('hashchange', onRoute);
@@ -1154,7 +1179,6 @@ $('fDiffList').onchange = (e) => { const k = e.target.dataset.d; if (!k) return;
 $('fCatList').onchange = (e) => { const k = e.target.dataset.c; if (!k) return; e.target.checked ? st.cats.add(k) : st.cats.delete(k); onFilterChange(); };
 $('clrDiff').onclick = () => { st.diffs.clear(); onFilterChange(); };
 $('clrCat').onclick = () => { st.cats.clear(); onFilterChange(); };
-$('tileDiff').onclick = () => { st.sort = st.sort === 'diff' ? 'new' : 'diff'; onFilterChange(); };
 $('tileFav').onclick = () => { st.favOnly = !st.favOnly; onFilterChange(); };
 document.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { st.sort = b.dataset.sort; onFilterChange(); }; });
 $('activeChips').onclick = (e) => {
@@ -1163,6 +1187,7 @@ $('activeChips').onclick = (e) => {
   onFilterChange();
 };
 $('mapGrid').onclick = (e) => {
+  if (e.target.closest('[data-clearall]')) { st.diffs.clear(); st.cats.clear(); st.favOnly = false; st.q = ''; $('q').value = ''; onFilterChange(); return; }
   const f = e.target.closest('[data-fav]');
   if (f) { e.stopPropagation(); toggleFav(f.dataset.fav); renderBrowse(); return; }
   const c = e.target.closest('[data-cat]');

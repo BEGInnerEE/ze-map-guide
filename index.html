@@ -14,7 +14,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -22,32 +22,31 @@
 <div class="loading" id="loading"></div>
 
 <header class="top">
-  <a class="brand" href="#/"><span class="brand-mark">ZE</span><span>ZE GUIDE</span></a>
+  <a class="brand" href="#/" aria-label="ZE GUIDE トップ">ZE GUIDE</a>
+  <nav class="gnav" aria-label="サイト">
+    <a href="#/" data-nav="browse">マップ</a>
+    <a href="#/ranking" data-nav="rank">ランキング</a>
+    <a href="#/me" data-nav="me">マイページ</a>
+  </nav>
   <label class="search">
     <i class="ti ti-search" aria-hidden="true"></i>
-    <input id="q" type="search" placeholder="マップ名・カテゴリ・テーマで検索" aria-label="マップを検索" autocomplete="off">
+    <input id="q" type="search" placeholder="マップを検索" aria-label="マップを検索" autocomplete="off">
   </label>
-  <button class="pill filter-toggle" id="filterToggle" type="button" aria-label="絞り込み"><i class="ti ti-adjustments-horizontal" aria-hidden="true"></i><span>絞り込み</span></button>
-  <a class="pill" href="#/add" id="addLink"><i class="ti ti-plus" aria-hidden="true"></i><span class="lbl">マップを追加</span></a>
-  <button class="pill hidden" id="adminBtn" type="button"><i class="ti ti-shield-check" aria-hidden="true"></i><span class="lbl">管理</span></button>
-  <button class="pill solid" id="loginBtn" type="button"><i class="ti ti-brand-steam" aria-hidden="true"></i><span class="lbl">Steam でログイン</span></button>
+  <button class="hbtn filter-toggle" id="filterToggle" type="button" aria-label="絞り込み"><i class="ti ti-adjustments-horizontal" aria-hidden="true"></i><span>絞り込み</span></button>
+  <a class="hbtn" href="#/add" id="addLink"><i class="ti ti-plus" aria-hidden="true"></i><span class="lbl">マップを追加</span></a>
+  <button class="hbtn hidden" id="adminBtn" type="button"><i class="ti ti-shield-check" aria-hidden="true"></i><span class="lbl">承認待ち</span></button>
+  <button class="cta" id="loginBtn" type="button"><i class="ti ti-brand-steam" aria-hidden="true"></i><span class="lbl">Steam でログイン</span></button>
   <a class="me-btn hidden" id="meBtn" href="#/me"><img id="meAv" alt=""><span id="meName"></span></a>
 </header>
 
 <div class="wrap">
   <aside class="side" id="side">
-    <nav class="tiles" aria-label="メニュー">
-      <button class="tile" type="button" id="tileDiff"><b>L</b>難易度順</button>
-      <a class="tile" href="#/ranking" id="tileRank"><b>R</b>ランキング</a>
-      <button class="tile" type="button" id="tileFav"><b><i class="ti ti-star" aria-hidden="true"></i></b>お気に入り</button>
-      <a class="tile" href="#/me" id="tileMe"><b>M</b>マイページ</a>
-    </nav>
     <div class="fgroup">
-      <h3>難易度 <button type="button" id="clrDiff">クリア</button></h3>
+      <h3>難易度 <button type="button" id="clrDiff">解除</button></h3>
       <div id="fDiffList"></div>
     </div>
     <div class="fgroup">
-      <h3>カテゴリ <button type="button" id="clrCat">クリア</button></h3>
+      <h3>カテゴリ <button type="button" id="clrCat">解除</button></h3>
       <div id="fCatList"></div>
     </div>
   </aside>
@@ -55,15 +54,18 @@
   <main class="main" id="main">
     <!-- 一覧 -->
     <section id="pgBrowse">
+      <div class="phead">
+        <h1 class="disp" id="browseTitle">MAPS</h1>
+        <p class="phead-ja"><span id="browseTitleJa">マップ一覧</span><span class="cnt" id="browseCnt"></span></p>
+      </div>
       <div class="bar">
-        <h1 id="browseTitle">マップ</h1>
-        <span class="cnt" id="browseCnt"></span>
-        <span class="sp"></span>
         <div class="seg" role="group" aria-label="並び順">
           <button type="button" data-sort="new" class="on">新しい順</button>
           <button type="button" data-sort="name">名前順</button>
           <button type="button" data-sort="diff">難しい順</button>
         </div>
+        <span class="sp"></span>
+        <button class="favtog" type="button" id="tileFav" aria-pressed="false"><i class="ti ti-star" aria-hidden="true"></i>お気に入りだけ</button>
       </div>
       <div class="chips" id="activeChips"></div>
       <div class="grid" id="mapGrid"></div>
@@ -75,51 +77,51 @@
     <!-- 追加 / 編集 -->
     <section id="pgEdit" class="hidden">
       <button class="back" type="button" onclick="history.back()"><i class="ti ti-arrow-left" aria-hidden="true"></i>戻る</button>
+      <div class="phead"><h1 class="disp" id="editDisp">ENTRY</h1><p class="phead-ja" id="editTitle">マップを追加</p></div>
       <div class="panel">
         <div class="ebanner hidden" id="editBanner"></div>
-        <h2 class="sec" style="margin-top:0" id="editTitle"><i class="ti ti-map-plus" aria-hidden="true"></i>マップを追加</h2>
-        <div class="form">
+                <div class="form">
           <div class="frow">
-            <input class="fi" id="fName" placeholder="マップ名 (例: ze_ffxii_westersand_v8)" aria-label="マップ名">
+            <input class="fi" id="fName" placeholder="マップ名 (ze_...)" aria-label="マップ名">
             <select class="fsel" id="fDiff" aria-label="難易度"></select>
           </div>
           <div class="frow">
-            <input class="fi" id="fTheme" placeholder="テーマ / 元ネタ" aria-label="テーマ">
-            <input class="fi" id="fLen" placeholder="クリア目安 (例: 25分)" aria-label="クリア目安">
-            <input class="fi" id="fWs" placeholder="ワークショップ ID (任意)" aria-label="ワークショップ ID">
+            <input class="fi" id="fTheme" placeholder="テーマ・元ネタ" aria-label="テーマ">
+            <input class="fi" id="fLen" placeholder="クリア目安" aria-label="クリア目安">
+            <input class="fi" id="fWs" placeholder="ワークショップ ID" aria-label="ワークショップ ID">
           </div>
-          <div class="flabel">カテゴリ (いくつでも)</div>
+          <div class="flabel">カテゴリ</div>
           <div class="catpick" id="fCats"></div>
-          <textarea class="fta" id="fDesc" placeholder="マップの概要" aria-label="概要"></textarea>
+          <textarea class="fta" id="fDesc" placeholder="概要" aria-label="概要"></textarea>
 
-          <h3 class="sec"><i class="ti ti-photo" aria-hidden="true"></i>マップ画像 / GIF</h3>
+          <h3 class="fsec">マップ画像 / GIF</h3>
           <div class="togrow"><button class="tog on" type="button" id="imgTogFile">ファイル</button><button class="tog" type="button" id="imgTogUrl">URL</button></div>
           <div id="imgFileSec">
-            <div class="dropzone" id="imgDropzone"><input type="file" id="imgFileInp" accept="image/*" aria-label="画像ファイル"><div class="dz-lbl"><i class="ti ti-photo-up" style="font-size:22px" aria-hidden="true"></i><span>クリック / ドラッグ (3MB まで)</span></div></div>
+            <div class="dropzone" id="imgDropzone"><input type="file" id="imgFileInp" accept="image/*" aria-label="画像ファイル"><div class="dz-lbl"><i class="ti ti-photo-up" style="font-size:22px" aria-hidden="true"></i><span>画像を選ぶか、ここにドロップ（3MB まで）</span></div></div>
             <div id="imgFilePrev" class="hidden" style="margin-top:8px"></div>
           </div>
           <div id="imgUrlSec" class="hidden"><input class="urlfield" id="imgUrlInp" placeholder="https://..." aria-label="画像 URL"><div id="imgUrlPrev" style="margin-top:8px"></div></div>
 
-          <h3 class="sec"><i class="ti ti-brand-youtube" aria-hidden="true"></i>動画 (YouTube)</h3>
+          <h3 class="fsec">動画（YouTube）</h3>
           <input class="urlfield" id="videoUrlInp" placeholder="https://www.youtube.com/watch?v=..." aria-label="YouTube URL">
           <div id="videoPrev"></div>
 
-          <h3 class="sec"><i class="ti ti-stairs" aria-hidden="true"></i>ステージ</h3>
+          <h3 class="fsec">ステージ</h3>
           <div id="stageEditor" class="form"></div>
-          <button class="add-btn" type="button" id="addStageBtn">＋ ステージを追加</button>
+          <button class="add-btn" type="button" id="addStageBtn">ステージを追加</button>
 
-          <h3 class="sec"><i class="ti ti-box" aria-hidden="true"></i>アイテム</h3>
+          <h3 class="fsec">アイテム</h3>
           <div class="catbox" id="catBox"></div>
           <div id="itemEditor" class="form"></div>
-          <button class="add-btn" type="button" id="addItemBtn">＋ アイテムを追加</button>
+          <button class="add-btn" type="button" id="addItemBtn">アイテムを追加</button>
 
-          <h3 class="sec"><i class="ti ti-music" aria-hidden="true"></i>BGM</h3>
+          <h3 class="fsec">BGM</h3>
           <div id="bgmEditor" class="form"></div>
-          <button class="add-btn" type="button" id="addBgmBtn">＋ BGM を追加</button>
+          <button class="add-btn" type="button" id="addBgmBtn">BGM を追加</button>
 
-          <h3 class="sec"><i class="ti ti-bulb" aria-hidden="true"></i>Tips</h3>
+          <h3 class="fsec">Tips</h3>
           <div id="tipEditor" class="form"></div>
-          <button class="add-btn" type="button" id="addTipBtn">＋ Tip を追加</button>
+          <button class="add-btn" type="button" id="addTipBtn">Tips を追加</button>
 
           <div class="actions"><button class="btn acc" type="button" id="btnSave">保存</button></div>
         </div>
@@ -128,17 +130,23 @@
 
     <!-- ランキング -->
     <section id="pgRank" class="hidden">
-      <div class="bar"><h1>勝率ランキング</h1><span class="sp"></span></div>
+      <div class="phead"><h1 class="disp">RANKING</h1><p class="phead-ja">勝率ランキング</p></div>
       <div class="tabs" id="rankTabs"></div>
       <div class="panel tbl-wrap" id="rankBody"></div>
-      <p class="note">勝率 = ラウンドの最後まで人間で生き残った回数 ÷ 遊んだラウンド数。<span id="rankMin"></span> ラウンド以上遊んだ人だけ載ります。戦績は ZE Kit のサーバーで遊んだ分です。</p>
+      <p class="note">勝率は、人間のまま最後まで生き残ったラウンドの割合です。<span id="rankMin"></span> ラウンド以上遊んだプレイヤーを載せています。対象は記録しているサーバーでのプレイだけです。</p>
     </section>
 
     <!-- プレイヤー -->
     <section id="pgPlayer" class="hidden"></section>
   </main>
 </div>
-<footer class="foot">ZE GUIDE · CS2 Zombie Escape map database · 運営 BEGInner_DAYO</footer>
+<footer class="foot">
+  <div class="foot-in">
+    <a class="brand" href="#/">ZE GUIDE</a>
+    <p>Counter-Strike 2 Zombie Escape のマップ攻略データベース。運営: BEGInner_DAYO</p>
+    <p class="foot-legal">当サイトは有志による非公式のファンサイトです。Counter-Strike は Valve Corporation の商標です。</p>
+  </div>
+</footer>
 
 <!-- 管理 -->
 <div class="modal" id="adminModal" role="dialog" aria-modal="true" aria-labelledby="adminTtl">
@@ -163,7 +171,7 @@
 <div class="modal" id="discordModal" role="dialog" aria-modal="true" aria-labelledby="discordTtl">
   <div class="mbox">
     <h2 id="discordTtl">Discord に共有 <button class="x" type="button" data-close="discordModal" aria-label="閉じる"><i class="ti ti-x"></i></button></h2>
-    <p class="hint">コピーして Discord に貼り付けてください。</p>
+    <p class="hint">コピーして Discord に貼り付けます。</p>
     <div class="copybox" id="discordCopy"></div>
     <div class="actions"><button class="btn acc" type="button" id="discordCopyBtn">コピー</button></div>
   </div>
@@ -186,7 +194,7 @@
 <div class="modal" id="ceModal" role="dialog" aria-modal="true" aria-labelledby="ceTtl">
   <div class="mbox" style="width:340px">
     <h2 id="ceTtl">カスタム絵文字 <button class="x" type="button" data-close="ceModal" aria-label="閉じる"><i class="ti ti-x"></i></button></h2>
-    <div class="dropzone" style="margin-bottom:10px"><input type="file" id="ceFileInp" accept="image/*" aria-label="絵文字の画像"><div class="dz-lbl" id="ceLbl"><span>画像を選ぶ (512KB まで)</span></div><img id="cePrev" class="hidden" style="width:60px;height:60px;object-fit:contain;margin:0 auto" alt=""></div>
+    <div class="dropzone" style="margin-bottom:10px"><input type="file" id="ceFileInp" accept="image/*" aria-label="絵文字の画像"><div class="dz-lbl" id="ceLbl"><span>画像を選ぶ（512KB まで）</span></div><img id="cePrev" class="hidden" style="width:60px;height:60px;object-fit:contain;margin:0 auto" alt=""></div>
     <input class="fi" id="ceName" placeholder=":名前:" maxlength="30" aria-label="絵文字の名前" style="width:100%">
     <div class="actions"><button class="btn acc" type="button" id="ceSave">追加</button></div>
   </div>
