@@ -317,3 +317,31 @@ button.tcard2:hover{border-color:var(--acc)}
 .ecard-b > .fi,.form > .fi{flex:0 0 auto;height:44px}
 .tip-iprev{max-height:260px;width:auto;max-width:100%}
 @media (max-width:420px){.filter-toggle span{display:none}.filter-toggle{padding:0 14px}}
+
+/* ステージ: 俯瞰図 + ひとこと + くわしい説明 + 動画 */
+.stage .st-main{padding:4px 0}
+.stage .st-head{display:flex;align-items:baseline;gap:10px;padding:14px 16px 0}
+.stage .st-no{font-family:var(--num);font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--acc)}
+.stage .st-nm{font-size:16px;font-weight:800;color:var(--tx)}
+.stage .st-img{background:#0d0e11}
+.stage .st-body{padding:4px 16px 14px;font-size:14px}
+.stage .st-body h2{font-size:14px;margin:14px 0 6px;padding-left:10px;border-left:3px solid var(--acc)}
+.stage .st-body h1{font-size:16px;margin:14px 0 6px}
+.stage .st-body .yt,.stage .st-body img:not(.emoji-inline){margin:8px 0;max-width:100%;border-radius:12px}
+.stage .st-vid{padding:0 16px 16px}
+@media (min-width:900px){
+  .stage.rich{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}
+  .stage.rich .st-img{position:sticky;top:12px;align-self:start;border-right:1px solid var(--line)}
+  .stage.rich:not(:has(.st-img)){grid-template-columns:1fr}
+}
+/* アイテムの動画 */
+.item .ph{position:relative}
+.item .vbadge{position:absolute;right:6px;bottom:6px;display:inline-flex;align-items:center;gap:2px;padding:2px 6px;border-radius:999px;background:rgba(0,0,0,.7);color:#fff;font-size:11px;font-weight:700}
+.ivids{margin-top:12px;display:flex;flex-direction:column;gap:10px}
+.ivids .flabel{display:flex;align-items:center;gap:6px}
+.yt.vfile{background:#000}
+.yt.vfile video{width:100%;height:100%;object-fit:contain;background:#000}
+.im.vim{display:flex;align-items:center;justify-content:center;background:#26282e;color:var(--mut);font-size:22px}
+.im.vim img{width:100%;height:100%;object-fit:cover}
+.cdot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:middle}
+.ttext .md-img{display:block;max-width:100%;height:auto;border-radius:12px;margin:8px 0}
