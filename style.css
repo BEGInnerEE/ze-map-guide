@@ -550,3 +550,30 @@ button.tcard2:hover{border-color:var(--mist)}
 }
 body:not([data-page=browse]) .filter-toggle{display:none!important}
 .ph-xp{flex-wrap:wrap}
+
+/* インベントリ・ショップ・称号の進み具合 (2026-12) */
+.inv{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.inv-g{background:var(--deck);border:1px solid var(--steel);border-radius:var(--r2);padding:16px}
+.inv-wide{grid-column:1/-1}
+.inv-n{font-weight:400;color:var(--mist);font-size:12px;margin-left:8px}
+.inv-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.inv-i{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:120px;padding:10px 12px;border:1px solid var(--steel2);border-radius:var(--r1);background:var(--deck2);color:var(--fog);text-align:left}
+.inv-i b{font-size:14px}
+.inv-i span{font-size:12px;color:var(--mist)}
+button.inv-i:hover{border-color:var(--fog2)}
+.inv-i.on{border-color:var(--gold);background:linear-gradient(180deg,var(--gold-soft),transparent)}
+.inv-i.on span{color:var(--gold);font-weight:700}
+.shop-st{display:flex;align-items:center;gap:8px;font-size:13px;padding:10px 14px;border-radius:var(--r1);margin-bottom:16px;border:1px solid var(--steel)}
+.shop-st.ok{color:var(--good)}
+.shop-st.ng{color:var(--bad)}
+.shop-st i{font-size:18px}
+.shop-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin-top:10px}
+.shop-i{display:flex;flex-direction:column;gap:8px;background:var(--deck);border:1px solid var(--steel);border-radius:var(--r2);padding:14px 16px}
+.shop-i b{font-size:15px}
+.shop-i .btn{align-self:flex-start}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.trk-s{display:flex;align-items:center;gap:10px}
+.tprog{display:flex;align-items:center;gap:8px;margin-top:6px}
+.tprog-b{flex:1;height:4px;background:var(--steel);border-radius:2px;overflow:hidden}
+.tprog-b span{display:block;height:100%;background:var(--gold)}
+.tprog-n{font-family:var(--disp);font-size:12px;color:var(--fog2);white-space:nowrap}

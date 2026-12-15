@@ -146,6 +146,10 @@ function cleanProfile(x: unknown): Record<string, unknown> | null {
   const t = JSON.stringify(x);
   return t.length <= 30000 ? JSON.parse(t) : null;
 }
+function serverAlive(srv: any): boolean {
+  const t = Date.parse(String(srv?.at ?? ""));
+  return Number.isFinite(t) && Date.now() - t < 150 * 1000;   // 30 秒ごとに知らせが来る。2 分半来なければ止まっている
+}
 async function kvGet(key: string): Promise<any> {
   const r = await db("site_kv?select=data&key=eq." + encodeURIComponent(key)).catch(() => []);
   return r?.[0]?.data ?? {};
@@ -370,10 +374,11 @@ async function handle(req: Request): Promise<Response> {
         if (!tr) return fail("その曲はありません", 404);
         const pl = (await db("players?select=profile&steamid=eq." + sid).catch(() => []))?.[0];
         const owned: string[] = Array.isArray(pl?.profile?.mvp?.owned) ? pl.profile.mvp.owned.map(String) : [];
-        if (Number(tr.price) > 0 && !owned.includes(id)) return fail("その曲はまだ持っていません。ゲーム内の !mvp で買えます", 403);
+        if (Number(tr.price) > 0 && !owned.includes(id)) return fail("その曲はまだ持っていません。ショップか、ゲーム内の !mvp で買えます", 403);
       }
       const ex = (await db("player_prefs?select=steamid&steamid=eq." + sid).catch(() => []))?.[0];
-      const row: Record<string, unknown> = { steamid: sid, sel_mvp: id, updated_at: new Date().toISOString() };
+      const nowIso = new Date().toISOString();
+      const row: Record<string, unknown> = { steamid: sid, sel_mvp: id, mvp_at: nowIso, updated_at: nowIso };
       if (!ex) {
         // 初めての行: 称号はゲームで選んでいるものを入れておく (空にするとゲームの称号が外れるため)
         const pl = (await db("players?select=sel_title&steamid=eq." + sid).catch(() => []))?.[0];
@@ -403,6 +408,113 @@ async function handle(req: Request): Promise<Response> {
         .filter((t: any) => t.id);
       await kvPut("mvp", { tracks, def: str(body.def, 60) });
       return json({ ok: true, tracks: tracks.length });
+    }
+    case "setSkin": {
+      // マイページで人間 / ゾンビのスキンを選ぶ。持っているスキンだけ。ゲームには次の読み込み (1 分ごと) で入る
+      const sid = await session(body.token);
+      if (!sid) return fail("ログインしてください", 401);
+      const side = body.side === "zombie" ? "zombie" : "human";
+      const id = String(body.id ?? "").slice(0, 60);
+      const cat = await kvGet("skins");
+      const list: any[] = Array.isArray(cat?.[side]) ? cat[side] : [];
+      if (id) {
+        const sk = list.find((x: any) => String(x?.id) === id);
+        if (!sk) return fail("そのスキンはありません", 404);
+        if (side === "human") {
+          const pl = (await db("players?select=profile&steamid=eq." + sid).catch(() => []))?.[0];
+          const owned: string[] = Array.isArray(pl?.profile?.inv?.human) ? pl.profile.inv.human.map(String) : [];
+          if (Number(sk.price) > 0 && !sk.def && !owned.includes(id)) return fail("そのスキンはまだ持っていません", 403);
+        }
+      }
+      const nowIso = new Date().toISOString();
+      const ex = (await db("player_prefs?select=steamid&steamid=eq." + sid).catch(() => []))?.[0];
+      const row: Record<string, unknown> = { steamid: sid, skin_at: nowIso, updated_at: nowIso };
+      row[side === "human" ? "sel_human" : "sel_zombie"] = id;
+      if (!ex) {
+        const pl = (await db("players?select=sel_title&steamid=eq." + sid).catch(() => []))?.[0];
+        row.sel_title = String(pl?.sel_title ?? "");
+      }
+      await db("player_prefs?on_conflict=steamid", { method: "POST", body: JSON.stringify(row) }, "resolution=merge-duplicates,return=minimal");
+      return json({ ok: true, side, id });
+    }
+    case "shop": {
+      // ショップ: 売っているスキン・MVP の曲と、サーバーが動いているか
+      const [skins, mvp, srv] = await Promise.all([kvGet("skins"), kvGet("mvp"), kvGet("server")]);
+      return json({ ok: true, skins, mvp, alive: serverAlive(srv), server_at: srv?.at ?? null });
+    }
+    case "buy": {
+      // サイトで買う → 予約 (pending)。ゲームサーバーが受け取って、お金を減らしてインベントリに入れる。
+      // クレジットはゲームサーバーが持っているので、サーバーが動いているときだけ受け付ける
+      const sid = await session(body.token);
+      if (!sid) return fail("ログインしてください", 401);
+      const kind = body.kind === "mvp" ? "mvp" : body.kind === "skin" ? "skin" : "";
+      const item = String(body.id ?? "").slice(0, 60);
+      if (!kind || !item) return fail("kind / id");
+      const srv = await kvGet("server");
+      if (!serverAlive(srv)) return fail("いまゲームサーバーが動いていないので買えません。サーバーが動いているときにもう一度試してください", 409);
+      let price = 0, name = item;
+      const pl = (await db("players?select=credits,profile&steamid=eq." + sid).catch(() => []))?.[0];
+      if (!pl) return fail("まだゲームの記録がありません。一度ゲームで遊んでから買ってください", 409);
+      if (kind === "mvp") {
+        const cat = await kvGet("mvp");
+        const tr = (Array.isArray(cat?.tracks) ? cat.tracks : []).find((t: any) => String(t?.id) === item);
+        if (!tr) return fail("その曲はありません", 404);
+        price = Math.max(0, Number(tr.price) || 0); name = String(tr.name ?? item);
+        const owned: string[] = Array.isArray(pl.profile?.mvp?.owned) ? pl.profile.mvp.owned.map(String) : [];
+        if (price <= 0 || owned.includes(item)) return fail("もう持っています", 409);
+      } else {
+        const cat = await kvGet("skins");
+        const sk = (Array.isArray(cat?.human) ? cat.human : []).find((x: any) => String(x?.id) === item);
+        if (!sk) return fail("そのスキンはありません", 404);
+        price = Math.max(0, Number(sk.price) || 0); name = String(sk.name ?? item);
+        const owned: string[] = Array.isArray(pl.profile?.inv?.human) ? pl.profile.inv.human.map(String) : [];
+        if (price <= 0 || sk.def || owned.includes(item)) return fail("もう持っています", 409);
+      }
+      if (Number(pl.credits) < price) return fail(`クレジットが足りません (${price.toLocaleString()} 必要 / 持っている ${Number(pl.credits).toLocaleString()})`, 409);
+      const pend = await db("purchases?select=id,item&status=eq.pending&steamid=eq." + sid).catch(() => []);
+      if ((pend ?? []).some((x: any) => x.item === item)) return fail("いま買っている途中です", 409);
+      if ((pend ?? []).length >= 5) return fail("買っている途中の物が多すぎます。少し待ってください", 429);
+      const ins = await db("purchases", { method: "POST", body: JSON.stringify({ steamid: sid, kind, item, price }) }, "return=representation");
+      return json({ ok: true, id: ins?.[0]?.id ?? null, name, price });
+    }
+    case "purchases": {
+      // 自分の買い物の記録 (新しい順 20 件)
+      const sid = await session(body.token);
+      if (!sid) return fail("ログインしてください", 401);
+      const rows = await db("purchases?select=id,kind,item,price,status,msg,created_at,done_at&steamid=eq." + sid + "&order=created_at.desc&limit=20").catch(() => []);
+      return json({ ok: true, purchases: rows ?? [] });
+    }
+    case "zekitPending": {
+      // ZeHud (ゲームサーバー) → 動いている知らせ + まだの予約を受け取る (30 秒ごと)
+      if (!(await zekitOk(body.secret))) return fail("secret", 403);
+      await kvPut("server", { at: new Date().toISOString(), players: Math.max(0, Number(body.players) || 0), map: String(body.map ?? "").slice(0, 80) });
+      // 10 分たっても終わらない予約は、失敗にする (サーバーが落ちたときなど)
+      const old = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      await db("purchases?status=eq.pending&created_at=lt." + old, { method: "PATCH", body: JSON.stringify({ status: "failed", msg: "サーバーが受け取れませんでした (お金は減っていません)", done_at: new Date().toISOString() }) }, "return=minimal").catch(() => {});
+      const rows = await db("purchases?select=id,steamid,kind,item,price&status=eq.pending&order=created_at.asc&limit=50").catch(() => []);
+      return json({ ok: true, pending: rows ?? [] });
+    }
+    case "zekitPurchaseDone": {
+      // ZeHud → 予約を反映した結果 [{id, ok, msg}]
+      if (!(await zekitOk(body.secret))) return fail("secret", 403);
+      const res: any[] = Array.isArray(body.results) ? body.results.slice(0, 100) : [];
+      for (const r of res) {
+        const id = Number(r?.id);
+        if (!Number.isFinite(id) || id <= 0) continue;
+        await db("purchases?id=eq." + id + "&status=eq.pending", { method: "PATCH", body: JSON.stringify({ status: r.ok ? "done" : "failed", msg: String(r.msg ?? "").slice(0, 200), done_at: new Date().toISOString() }) }, "return=minimal").catch(() => {});
+      }
+      return json({ ok: true, n: res.length });
+    }
+    case "zekitSkins": {
+      // ZeHud → スキンの一覧 (人間は値段付き・ゾンビは無料)
+      if (!(await zekitOk(body.secret))) return fail("secret", 403);
+      const str = (x: unknown, n: number) => String(x ?? "").slice(0, n);
+      const human = (Array.isArray(body.human) ? body.human : []).slice(0, 200)
+        .map((x: any) => ({ id: str(x?.id, 60), name: str(x?.name, 80), price: Math.max(0, Number(x?.price) || 0), def: !!x?.def })).filter((x: any) => x.id);
+      const zombie = (Array.isArray(body.zombie) ? body.zombie : []).slice(0, 200)
+        .map((x: any) => ({ id: str(x?.id, 60), name: str(x?.name, 80) })).filter((x: any) => x.id);
+      await kvPut("skins", { human, zombie });
+      return json({ ok: true, human: human.length, zombie: zombie.length });
     }
     case "deleteMap": {
       const sid = await session(body.token);

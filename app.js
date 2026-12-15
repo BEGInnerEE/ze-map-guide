@@ -1098,7 +1098,7 @@ function renderPlayer(sid, isMe) {
   el.innerHTML = '<p class="hint" style="padding:44px 0">読み込み中</p>';
   const one = (q) => rest(q).then((r) => (Array.isArray(r) ? r[0] : null)).catch(() => null);
   Promise.all([loadPlayers(true), one('player_prefs?select=*&steamid=eq.' + encodeURIComponent(sid)), one('players?select=profile,updated_at&steamid=eq.' + encodeURIComponent(sid)),
-    one('site_kv?select=data&key=eq.mvp'), one('site_kv?select=data&key=eq.mvp_previews')]).then(([ps, pref, prow, cat, prev]) => {
+    one('site_kv?select=data&key=eq.mvp'), one('site_kv?select=data&key=eq.mvp_previews'), one('site_kv?select=data&key=eq.skins'), one('site_kv?select=data&key=eq.server')]).then(([ps, pref, prow, cat, prev, skc, srv]) => {
     const p = ps.find((x) => x.steamid === sid) || (isMe && auth.player) || null;
     const pf = (prow && prow.profile) || {};
     const sel = pref && pref.sel_title != null ? pref.sel_title : (p ? p.sel_title : '');
@@ -1133,32 +1133,67 @@ function renderPlayer(sid, isMe) {
       ${statCell('MVP', (pf.mvps | 0).toLocaleString(), '回')}
       ${pf.clears != null ? statCell('クリア', (pf.clears | 0).toLocaleString(), `${pf.maps | 0} マップ`) : ''}
       ${pf.login ? statCell('ログイン', (pf.login.streak | 0) + ' 日連続', `合計 ${pf.login.total | 0} 日`) : ''}
-      ${statCell('称号', (p.titles || []).length + ' / ' + TITLES.length, '')}
+      ${statCell('称号', (p.titles || []).length + ' / ' + (Array.isArray(pf.tprog) && pf.tprog.length ? new Set(pf.tprog.map((x) => x.t)).size : TITLES.length), '')}
     </div>`;
-    // MVP 音楽
+    // インベントリ・ショップ (スキン・MVP の曲)
     const tracks = ((cat && cat.data && cat.data.tracks) || []).filter((t) => t && t.id);
     const previews = (prev && prev.data) || {};
     const owned = new Set(((pf.mvp && pf.mvp.owned) || []).concat(tracks.filter((t) => !(t.price > 0)).map((t) => t.id)));
-    // サイトで選んだ曲 (player_prefs) がゲームから届いた記録より新しければ、そちらを今の曲として見せる
-    const siteNewer = pref && pref.sel_mvp != null && (!prow || !prow.updated_at || new Date(pref.updated_at) > new Date(prow.updated_at));
-    const curMvp = siteNewer ? pref.sel_mvp : ((pf.mvp && pf.mvp.sel) || '');
-    h += shead('MVP MUSIC', 'MVP 音楽', 'ラウンド MVP になったとき、選んだ曲がサーバー全員に流れます。曲はゲーム内の !mvp で買えます。');
-    if (!tracks.length) h += '<div class="empty-box">MVP 音楽の曲はまだありません。</div>';
-    else h += '<div class="trks" id="trks">' + tracks.map((t) => {
-      const has = owned.has(t.id), on = curMvp === t.id, url = safeUrl(previews[t.id] || t.preview || '');
-      return `<div class="trk ${on ? 'on' : ''} ${has ? '' : 'locked'}" data-tid="${esc(t.id)}">
+    // サイトで選んだ曲・スキン (player_prefs) が、ゲームから届いた記録より新しければ、そちらを今の物として見せる
+    const newer = (at) => !!at && (!prow || !prow.updated_at || new Date(at) > new Date(prow.updated_at));
+    const curMvp = pref && newer(pref.mvp_at) ? (pref.sel_mvp || '') : ((pf.mvp && pf.mvp.sel) || '');
+    const sCat = (skc && skc.data) || {}, hCat = (sCat.human || []).filter((x) => x && x.id), zCat = (sCat.zombie || []).filter((x) => x && x.id);
+    const inv = pf.inv || null;
+    const ownH = new Set(((inv && inv.human) || []).concat(hCat.filter((x) => !(x.price > 0) || x.def).map((x) => x.id)));
+    const skinNew = pref && newer(pref.skin_at);
+    const curH = skinNew && pref.sel_human ? pref.sel_human : ((inv && inv.h) || (hCat.find((x) => x.def) || {}).id || '');
+    const curZ = skinNew ? (pref.sel_zombie || '') : ((inv && inv.z) || '');
+    const srvAt = srv && srv.data && Date.parse(srv.data.at || ''), alive = !!srvAt && Date.now() - srvAt < 150000;
+    const credits = Number((p && p.credits) || 0);
+    const trkRow = (t, mode) => {
+      const on = curMvp === t.id, url = safeUrl(previews[t.id] || t.preview || '');
+      const right = mode === 'shop'
+        ? `<span class="trk-price">${Number(t.price || 0).toLocaleString()} pt</span>${isMe ? `<button type="button" class="btn sm buy" data-buy="mvp" data-id="${esc(t.id)}" ${alive && credits >= t.price ? '' : 'disabled'}>${credits >= t.price ? '買う' : 'ポイント不足'}</button>` : ''}`
+        : on ? '<span class="trk-on">使用中</span>' : isMe ? `<button type="button" class="btn sm" data-pick="${esc(t.id)}">この曲にする</button>` : '<span class="trk-own">所持</span>';
+      return `<div class="trk ${on && mode !== 'shop' ? 'on' : ''}" data-tid="${esc(t.id)}">
         <button type="button" class="trk-play" data-play="${esc(t.id)}" data-url="${esc(url)}" ${url ? '' : 'disabled'} aria-label="${esc(t.name)} を試聴"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-pause-filled"></i></button>
         <div class="trk-t"><b>${esc(t.name)}</b><span>${esc(t.artist || '')}${url ? '' : (t.artist ? '　' : '') + '試聴なし'}</span></div>
-        <div class="trk-s">${on ? '<span class="trk-on">使用中</span>' : has ? (isMe ? `<button type="button" class="btn sm" data-pick="${esc(t.id)}">この曲にする</button>` : '<span class="trk-own">所持</span>') : `<span class="trk-price">${Number(t.price || 0).toLocaleString()} pt</span>`}</div>
+        <div class="trk-s">${right}</div>
         ${isMe && auth.admin ? `<label class="trk-adm" title="試聴の音を上げる (管理人)"><i class="ti ti-upload"></i><input type="file" accept="audio/*" hidden data-prevup="${esc(t.id)}"></label>` : ''}
       </div>`;
-    }).join('') + (isMe && curMvp ? '<button type="button" class="trk-none" data-pick="">MVP の曲を外す</button>' : '') + '</div>';
+    };
+    const skinBtn = (side, x, on) => isMe
+      ? `<button type="button" class="inv-i ${on ? 'on' : ''}" data-side="${side}" data-skin="${esc(x.id)}"><b>${esc(x.name)}</b><span>${on ? '使用中' : '使う'}</span></button>`
+      : `<div class="inv-i ${on ? 'on' : ''}"><b>${esc(x.name)}</b>${on ? '<span>使用中</span>' : ''}</div>`;
+    h += shead('INVENTORY', 'インベントリ', isMe ? '持っているスキンと MVP の曲。選ぶと、ゲームに 1 分以内に反映されます (ゲーム内の !skin・!mvp でも選べます)。' : '');
+    h += '<div class="inv" id="invBox">';
+    if (hCat.length || zCat.length) {
+      h += `<div class="inv-g"><div class="ld-k">人間のスキン</div><div class="inv-list">${hCat.filter((x) => ownH.has(x.id)).map((x) => skinBtn('human', x, curH === x.id)).join('') || '<p class="hint">まだありません</p>'}</div></div>`;
+      h += `<div class="inv-g"><div class="ld-k">ゾンビのスキン</div><div class="inv-list">${isMe ? `<button type="button" class="inv-i ${curZ ? '' : 'on'}" data-side="zombie" data-skin=""><b>おまかせ</b><span>${curZ ? '使う' : '使用中'}</span></button>` : ''}${zCat.map((x) => skinBtn('zombie', x, curZ === x.id)).join('')}</div></div>`;
+    } else if (pf.skins) {
+      h += `<div class="inv-g"><div class="ld-k">スキン</div><dl class="ld-dl"><div><dt>人間</dt><dd>${esc(pf.skins.human || '標準')}</dd></div><div><dt>ゾンビ</dt><dd>${esc(pf.skins.zombie || 'おまかせ')}</dd></div></dl></div>`;
+    }
+    const ownTr = tracks.filter((t) => owned.has(t.id));
+    h += `<div class="inv-g inv-wide"><div class="ld-k">MVP の曲 <span class="inv-n">ラウンド MVP になったとき、選んだ曲がサーバー全員に流れます</span></div>${ownTr.length ? `<div class="trks" id="trks">${ownTr.map((t) => trkRow(t, 'inv')).join('')}${isMe && curMvp ? '<button type="button" class="trk-none" data-pick="">MVP の曲を外す</button>' : ''}</div>` : '<p class="hint">まだありません。ショップで買えます。</p>'}</div>`;
+    h += '</div>';
+    if (isMe) {
+      const shopH = hCat.filter((x) => !ownH.has(x.id)), shopT = tracks.filter((t) => !owned.has(t.id));
+      h += shead('SHOP', 'ショップ', 'ZE ポイントで買えます。買った物はインベントリに入り、ずっと使えます。');
+      h += `<div class="shop-st ${alive ? 'ok' : 'ng'}"><i class="ti ${alive ? 'ti-circle-check' : 'ti-plug-connected-x'}"></i>${alive ? 'ゲームサーバーが動いています。買うと 1 分以内に反映されます。' : 'いまゲームサーバーが止まっているため、買えません (ポイントはサーバーが持っているため)。'}</div>`;
+      if (!shopH.length && !shopT.length) h += '<div class="empty-box">売っている物は全部持っています。</div>';
+      else {
+        h += '<div class="shop" id="shopBox">';
+        if (shopH.length) h += `<div class="ld-k">人間のスキン</div><div class="shop-g">${shopH.map((x) => `<div class="shop-i"><b>${esc(x.name)}</b><span class="trk-price">${Number(x.price || 0).toLocaleString()} pt</span><button type="button" class="btn sm buy" data-buy="skin" data-id="${esc(x.id)}" ${alive && credits >= x.price ? '' : 'disabled'}>${credits >= x.price ? '買う' : 'ポイント不足'}</button></div>`).join('')}</div>`;
+        if (shopT.length) h += `<div class="ld-k" style="margin-top:20px">MVP の曲</div><div class="trks">${shopT.map((t) => trkRow(t, 'shop')).join('')}</div>`;
+        h += '</div>';
+      }
+    }
     // 装備
     const sk = pf.skins, ch = pf.charm, wp = pf.weapons || [];
-    if (sk || ch || wp.length) {
+    if (ch || wp.length || (sk && !(hCat.length || zCat.length))) {
       h += shead('LOADOUT', 'スキンと装備');
       h += '<div class="ld">';
-      if (sk) h += `<div class="ld-box"><div class="ld-k">スキン</div><dl class="ld-dl"><div><dt>人間</dt><dd>${esc(sk.human || '標準')}</dd></div><div><dt>ゾンビ</dt><dd>${esc(sk.zombie || 'おまかせ')}</dd></div><div><dt>持っている人間スキン</dt><dd>${(sk.owned || []).length} / ${sk.total | 0}</dd></div></dl>${(sk.owned || []).length ? `<div class="ld-tags">${sk.owned.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</div>`;
+      if (sk && !(hCat.length || zCat.length)) h += `<div class="ld-box"><div class="ld-k">スキン</div><dl class="ld-dl"><div><dt>人間</dt><dd>${esc(sk.human || '標準')}</dd></div><div><dt>ゾンビ</dt><dd>${esc(sk.zombie || 'おまかせ')}</dd></div><div><dt>持っている人間スキン</dt><dd>${(sk.owned || []).length} / ${sk.total | 0}</dd></div></dl>${(sk.owned || []).length ? `<div class="ld-tags">${sk.owned.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</div>`;
       if (ch || pf.charms) h += `<div class="ld-box"><div class="ld-k">護石</div>${ch ? `<div class="charm" style="--rc:${RAR_COLORS[ch.rn | 0] || 'var(--mist)'}"><span class="charm-r">${esc(ch.r)}</span><b>${esc(ch.skill)} Lv${ch.lv | 0}</b><span>${esc(ch.effect || '')}</span></div>` : '<p class="hint">装備していません</p>'}
         ${pf.charms ? `<div class="charm-n">${['R', 'SR', 'エピック', 'レジェンダリー'].map((r, i) => `<span style="--rc:${RAR_COLORS[i + 1]}"><i></i>${r} ${pf.charms[i] | 0}</span>`).join('')}</div>` : ''}</div>`;
       if (wp.length) h += `<div class="ld-box ld-wide"><div class="ld-k">武器強化</div><table class="wpt"><thead><tr><th>武器</th><th>弾数</th><th>連射速度</th><th>ダメージ</th><th>リコイル</th></tr></thead><tbody>${wp.map((w) => `<tr><td>${esc(gunName(w.w))}</td>${[0, 1, 2, 3].map((i) => { const v = (w.up || [])[i] | 0; return `<td><span class="wpv ${v ? '' : 'z'}">+${v}</span><span class="wpb"><span style="width:${Math.min(100, v * 5)}%"></span></span></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -1178,6 +1213,17 @@ function renderPlayer(sid, isMe) {
     h += `<div class="brk">${DIFFS.filter((d) => !d.legacy).map((d) => brk(d.l, d.c, dget(d.k))).join('')}</div>`;
     h += `<div class="brk" style="margin-top:24px">${CATS.map((c) => brk(c.k, '', cget(c.k))).join('')}</div>`;
     h += shead('TITLES', '称号', isMe ? '選ぶと付け替わり、ゲーム内にも反映されます。' : '');
+    const tprog = Array.isArray(pf.tprog) ? pf.tprog.filter((x) => x && x.t) : [];
+    if (tprog.length) {
+      const ownT = new Set(p.titles || []);
+      const rows = tprog.slice().sort((x, y) => (ownT.has(y.t) - ownT.has(x.t)) || ((y.g > 0 && y.v >= 0 ? y.v / y.g : 0) - (x.g > 0 && x.v >= 0 ? x.v / x.g : 0)));
+      h += `<div class="titles" id="titleGrid">${rows.map((x) => {
+        const own = ownT.has(x.t), canPick = isMe && own;
+        const pr = !own && x.v >= 0 && x.g > 0 ? `<div class="tprog"><div class="tprog-b"><span style="width:${Math.min(100, Math.floor(x.v * 100 / x.g))}%"></span></div><span class="tprog-n">${Number(Math.min(x.v, x.g)).toLocaleString()} / ${Number(x.g).toLocaleString()}</span></div>` : '';
+        const tag = canPick ? 'button type="button"' : 'div';
+        return `<${tag} class="tcard2 ${own ? 'own' : 'lock'} ${sel === x.t ? 'sel' : ''}" data-title="${esc(x.t)}"><b>${own ? '' : '<i class="ti ti-lock"></i> '}${esc(x.t)}</b><span>${esc(x.d)}</span>${pr}</${canPick ? 'button' : 'div'}>`;
+      }).join('')}${isMe ? `<button type="button" class="tcard2 ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span></button>` : ''}</div>`;
+    } else
     h += `<div class="titles" id="titleGrid">${TITLES.map(([t, d]) => { const own = (p.titles || []).indexOf(t) >= 0; const tag = isMe && own ? 'button type="button"' : 'div'; return `<${tag} class="tcard2 ${own ? 'own' : 'lock'} ${sel === t ? 'sel' : ''}" data-title="${esc(t)}"><b>${own ? '' : '<i class="ti ti-lock"></i> '}${esc(t)}</b><span>${esc(d)}</span></${isMe && own ? 'button' : 'div'}>`; }).join('')}
       ${isMe ? `<button type="button" class="tcard2 ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span></button>` : ''}</div>`;
     el.innerHTML = h;
@@ -1188,19 +1234,19 @@ function renderPlayer(sid, isMe) {
       fn('setTitle', { title: b.dataset.title }).then(() => { toast(b.dataset.title ? '称号を「' + b.dataset.title + '」にしました' : '称号を外しました'); renderPlayer(sid, true); })
         .catch((er) => toast('称号を変えられませんでした: ' + er.message)).finally(() => loading(false));
     };
+    if (isMe && $('invBox')) $('invBox').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-skin]'); if (!b || b.classList.contains('on')) return;
+      loading(true);
+      fn('setSkin', { side: b.dataset.side, id: b.dataset.skin }).then(() => { toast('スキンを変えました。ゲームには 1 分以内に反映されます'); renderPlayer(sid, true); })
+        .catch((er) => toast('スキンを変えられませんでした: ' + er.message)).finally(() => loading(false));
+    });
+    if (isMe) el.querySelectorAll('button.buy[data-buy]').forEach((b) => { b.onclick = () => buyItem(b.dataset.buy, b.dataset.id, sid); });
+    if ($('shopBox')) $('shopBox').addEventListener('click', (e) => { const pl = e.target.closest('[data-play]'); if (pl) playPreview(pl); });
     const tk = $('trks');
     if (tk) {
       tk.onclick = (e) => {
         const pl = e.target.closest('[data-play]');
-        if (pl) {
-          const row = pl.closest('.trk'), was = row.classList.contains('playing');
-          stopPreview();
-          if (was || !pl.dataset.url) return;
-          mvpAudio = new Audio(pl.dataset.url); mvpAudio.volume = 0.7;
-          mvpAudio.onended = stopPreview; mvpAudio.onerror = () => { stopPreview(); toast('試聴の音を再生できませんでした'); };
-          mvpAudio.play().then(() => row.classList.add('playing')).catch(() => { stopPreview(); toast('試聴の音を再生できませんでした'); });
-          return;
-        }
+        if (pl) { playPreview(pl); return; }
         const pk = e.target.closest('[data-pick]');
         if (pk && isMe) {
           loading(true);
@@ -1217,6 +1263,31 @@ function renderPlayer(sid, isMe) {
       };
     }
   });
+}
+function playPreview(pl) {
+  const row = pl.closest('.trk'), was = row.classList.contains('playing');
+  stopPreview();
+  if (was || !pl.dataset.url) return;
+  mvpAudio = new Audio(pl.dataset.url); mvpAudio.volume = 0.7;
+  mvpAudio.onended = stopPreview; mvpAudio.onerror = () => { stopPreview(); toast('試聴の音を再生できませんでした'); };
+  mvpAudio.play().then(() => row.classList.add('playing')).catch(() => { stopPreview(); toast('試聴の音を再生できませんでした'); });
+}
+// ショップで買う: 予約して、ゲームサーバーが反映するのを待つ (3 秒ごとに見る・最大 90 秒)
+function buyItem(kind, id, sid) {
+  if (!confirm('ZE ポイントで買いますか？ (買った物は返品できません)')) return;
+  loading(true);
+  fn('buy', { kind, id }).then((r) => {
+    toast(`「${r.name}」を買う予約をしました。ゲームサーバーの反映を待っています`);
+    let n = 0;
+    const tick = () => fn('purchases', {}).then((x) => {
+      const it = (x.purchases || []).find((q) => q.id === r.id);
+      if (it && it.status === 'done') { loading(false); toast(it.msg || '買いました。インベントリに入りました'); renderPlayer(sid, true); return; }
+      if (it && it.status === 'failed') { loading(false); toast('買えませんでした: ' + (it.msg || '')); renderPlayer(sid, true); return; }
+      if (++n >= 30) { loading(false); toast('まだ反映されていません。少したってからマイページを開き直してください'); return; }
+      setTimeout(tick, 3000);
+    }).catch(() => { if (++n >= 30) { loading(false); return; } setTimeout(tick, 3000); });
+    setTimeout(tick, 3000);
+  }).catch((er) => { loading(false); toast('買えませんでした: ' + er.message); });
 }
 function bindPlayerHead(sid, shareUrl) {
   if ($('shareCopy')) $('shareCopy').onclick = () => copyText(shareUrl, '共有用の URL をコピーしました');
