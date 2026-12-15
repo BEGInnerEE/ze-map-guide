@@ -1037,7 +1037,7 @@ let players = null, rankTab = 'all';
 function loadPlayers(force) {
   if (players && !force) return Promise.resolve(players);
   loading(true);
-  return rest('players?select=steamid,name,avatar,rounds,wins,playtime_min,credits,titles,sel_title,stats&limit=5000')
+  return rest('players?select=steamid,name,avatar,rounds,wins,titles,sel_title,stats&limit=5000')
     .then((r) => { players = Array.isArray(r) ? r : []; fillMissingAvatars(); return players; })
     .catch((e) => { toast('戦績を読めませんでした: ' + e.message); players = []; return players; })
     .finally(() => loading(false));
@@ -1087,7 +1087,7 @@ const RAR_COLORS = ['', '#8fb3e6', '#b78cf0', '#f0a24a', '#f0d24a'];
 let mvpAudio = null;
 function stopPreview() { if (mvpAudio) { mvpAudio.pause(); mvpAudio = null; } document.querySelectorAll('.trk.playing').forEach((x) => x.classList.remove('playing')); }
 function ymdhm(sec) { const d = new Date(sec * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
-function renderPlayer(sid, isMe) {
+function renderPlayer(sid, isMe, sub) {
   const el = $('pgPlayer');
   stopPreview();
   if (isMe && !auth.steamid) {
@@ -1095,12 +1095,18 @@ function renderPlayer(sid, isMe) {
     $('loginBtn2').onclick = login; return;
   }
   if (isMe) sid = auth.steamid;
+  const subPage = isMe && sub === 'titles' ? 'titles' : '';
   el.innerHTML = '<p class="hint" style="padding:44px 0">読み込み中</p>';
   const one = (q) => rest(q).then((r) => (Array.isArray(r) ? r[0] : null)).catch(() => null);
-  Promise.all([loadPlayers(true), one('player_prefs?select=*&steamid=eq.' + encodeURIComponent(sid)), one('players?select=profile,updated_at&steamid=eq.' + encodeURIComponent(sid)),
-    one('site_kv?select=data&key=eq.mvp'), one('site_kv?select=data&key=eq.mvp_previews'), one('site_kv?select=data&key=eq.skins'), one('site_kv?select=data&key=eq.server')]).then(([ps, pref, prow, cat, prev, skc, srv]) => {
-    const p = ps.find((x) => x.steamid === sid) || (isMe && auth.player) || null;
-    const pf = (prow && prow.profile) || {};
+  // ほかの人のページは、名前・アイコン・レベル・称号・勝率だけ (ポイントや持ち物は読まない)
+  const sidQ = encodeURIComponent(sid), none = Promise.resolve(null);
+  Promise.all([loadPlayers(true), one((isMe ? 'player_prefs?select=*' : 'player_prefs?select=sel_title') + '&steamid=eq.' + sidQ),
+    one((isMe ? 'players?select=profile,updated_at,credits,playtime_min' : 'players?select=lv:profile->lv') + '&steamid=eq.' + sidQ),
+    isMe ? one('site_kv?select=data&key=eq.mvp') : none, isMe ? one('site_kv?select=data&key=eq.mvp_previews') : none,
+    isMe ? one('site_kv?select=data&key=eq.skins') : none, isMe ? one('site_kv?select=data&key=eq.server') : none]).then(([ps, pref, prow, cat, prev, skc, srv]) => {
+    const p0 = ps.find((x) => x.steamid === sid) || (isMe && auth.player) || null;
+    const p = p0 && isMe && prow ? Object.assign({}, p0, { credits: prow.credits, playtime_min: prow.playtime_min }) : p0;
+    const pf = isMe ? ((prow && prow.profile) || {}) : { lv: prow ? Number(prow.lv) || 0 : 0 };
     const sel = pref && pref.sel_title != null ? pref.sel_title : (p ? p.sel_title : '');
     const shareUrl = location.origin + location.pathname + '#/player/' + sid;
     const name = (p && p.name) || 'Steam ユーザー';
@@ -1110,13 +1116,13 @@ function renderPlayer(sid, isMe) {
       <div class="ph-main">
         ${sel ? `<span class="ph-ttl">${esc(sel)}</span>` : ''}
         <h1 class="ph-name">${esc(name)}</h1>
-        ${lv ? `<div class="ph-xp"><div class="ph-xpbar"><span style="width:${xpPct}%"></span></div><span>次の Lv まで ${Math.max(0, need - (pf.xp | 0)).toLocaleString()} XP</span></div>` : ''}
+        ${lv && isMe ? `<div class="ph-xp"><div class="ph-xpbar"><span style="width:${xpPct}%"></span></div><span>次の Lv まで ${Math.max(0, need - (pf.xp | 0)).toLocaleString()} XP</span></div>` : ''}
         <div class="ph-links"><a href="https://steamcommunity.com/profiles/${esc(sid)}" target="_blank" rel="noopener"><i class="ti ti-brand-steam"></i>Steam プロフィール</a>
           <button type="button" id="shareCopy"><i class="ti ti-link"></i>URL をコピー</button>
           <a target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(name + ' の ZE 戦績 勝率 ' + (p ? pct(p.wins, p.rounds) : 0) + '%')}&url=${encodeURIComponent(shareUrl)}"><i class="ti ti-brand-x"></i>ポスト</a>
           ${isMe ? '<button type="button" id="logoutBtn"><i class="ti ti-logout"></i>ログアウト</button>' : ''}</div>
       </div>
-      <div class="ph-wallet"><span class="k">ZE ポイント</span><b>${Number((p && p.credits) || 0).toLocaleString()}</b>${pf.shard != null ? `<span class="mats">欠片 ${(pf.shard | 0).toLocaleString()}　結晶 ${(pf.crystal | 0).toLocaleString()}</span>` : ''}</div>
+      ${isMe ? `<div class="ph-wallet"><span class="k">ZE ポイント</span><b>${Number((p && p.credits) || 0).toLocaleString()}</b>${pf.shard != null ? `<span class="mats">欠片 ${(pf.shard | 0).toLocaleString()}　結晶 ${(pf.crystal | 0).toLocaleString()}</span>` : ''}</div>` : ''}
     </div>`;
     if (!p || !(p.rounds > 0)) {
       el.innerHTML = hero + `<div class="empty-box" style="margin-top:32px"><b>サーバーでの記録はまだありません</b>記録しているサーバーに同じ Steam アカウントで入ると、ここに戦績が載ります。</div>`;
@@ -1127,13 +1133,59 @@ function renderPlayer(sid, isMe) {
     const brk = (label, color, x) => { const v = pct(x.w | 0, x.r | 0); return `<div class="r"><span class="l">${color ? `<span class="sw" style="background:${color}"></span>` : ''}${esc(label)}</span><div class="rate" style="flex:1;min-width:0"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div><span class="num" style="font-size:12px">${x.w | 0}/${x.r | 0}</span></div>`; };
     const shead = (en, ja, sub) => `<h2 class="shead"><span class="en">${en}</span><span class="ja">${ja}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</h2>`;
     const statCell = (k, v, sub, hl) => `<div class="stat ${hl ? 'hl' : ''}"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
-    let h = hero + `<div class="stats pstats">
+    // 称号: ゲームから届いた進み具合 (0.99.75 から)。まだ届いていなければ、決まっている称号の一覧だけ
+    const ownT = new Set(p.titles || []);
+    const tprog = Array.isArray(pf.tprog) ? pf.tprog.filter((x) => x && x.t) : [];
+    const tlist = tprog.length ? tprog.map((x) => ({ t: String(x.t), d: String(x.d || ''), v: Number(x.v), g: Number(x.g) })) : TITLES.map(([t, d]) => ({ t, d, v: -1, g: 0 }));
+    const tTotal = new Set(tlist.map((x) => x.t).concat([...ownT])).size;
+    const subTabs = isMe ? `<nav class="tabs ptabs" aria-label="マイページ"><a href="#/me" class="${subPage ? '' : 'on'}">プロフィール</a><a href="#/me/titles" class="${subPage === 'titles' ? 'on' : ''}">称号<span class="ptab-n">${ownT.size} / ${tTotal}</span></a></nav>` : '';
+    const bindTitles = () => {
+      if (!isMe || !$('titleGrid')) return;
+      $('titleGrid').onclick = (e) => {
+        const b = e.target.closest('button[data-title]'); if (!b || b.classList.contains('sel')) return;
+        loading(true);
+        fn('setTitle', { title: b.dataset.title }).then(() => { toast(b.dataset.title ? '称号を「' + b.dataset.title + '」にしました' : '称号を外しました'); renderPlayer(sid, true, subPage); })
+          .catch((er) => toast('称号を変えられませんでした: ' + er.message)).finally(() => loading(false));
+      };
+    };
+    if (!isMe) {
+      // ほかのプレイヤー: 簡単なプロフィール
+      let o = hero + `<div class="stats pstats">${statCell('勝率', pct(p.wins, p.rounds) + '%', `${(p.wins | 0).toLocaleString()} 勝 / ${(p.rounds | 0).toLocaleString()} ラウンド`, true)}${statCell('称号', ownT.size.toLocaleString(), '個')}</div>`;
+      o += shead('TITLES', '持っている称号');
+      o += ownT.size ? `<div class="tchips">${[...ownT].map((t) => `<span class="${t === sel ? 'on' : ''}">${esc(t)}</span>`).join('')}</div>` : '<p class="hint">まだありません</p>';
+      o += '<p class="hint pub-note">ほかのプレイヤーのページに出るのは、名前・アイコン・レベル・称号・勝率だけです。</p>';
+      el.innerHTML = o; bindPlayerHead(sid, shareUrl); return;
+    }
+    if (subPage === 'titles') {
+      // 称号のページ: 持っている称号 (付け替え) と、まだの称号の進み具合
+      const rate = (x) => (x.g > 0 && x.v >= 0 ? Math.min(1, x.v / x.g) : -1);
+      const got = tlist.filter((x) => ownT.has(x.t));
+      [...ownT].forEach((t) => { if (!got.some((x) => x.t === t)) got.push({ t, d: '', v: -1, g: 0 }); });
+      const todo = tlist.filter((x) => !ownT.has(x.t)).sort((a, b) => rate(b) - rate(a));
+      const near = todo.find((x) => rate(x) >= 0 && x.v < x.g);
+      const donePct = tTotal ? Math.round(ownT.size * 100 / tTotal) : 0;
+      const card = (x) => {
+        if (ownT.has(x.t)) return `<button type="button" class="tcard2 own ${sel === x.t ? 'sel' : ''}" data-title="${esc(x.t)}"><b>${esc(x.t)}</b>${x.d ? `<span>${esc(x.d)}</span>` : ''}<em class="tc-st">${sel === x.t ? '付けている' : '付ける'}</em></button>`;
+        const r = rate(x);
+        const pr = r >= 0 ? `<div class="tprog"><div class="tprog-b"><span style="width:${Math.floor(r * 100)}%"></span></div><span class="tprog-n">${Number(Math.min(x.v, x.g)).toLocaleString()} / ${Number(x.g).toLocaleString()}</span></div>`
+          : `<div class="tprog tprog-x">${tprog.length ? '回数では数えない称号' : '進み具合はまだ届いていません'}</div>`;
+        return `<div class="tcard2 todo"><b><i class="ti ti-lock"></i> ${esc(x.t)}</b><span>${esc(x.d)}</span>${pr}</div>`;
+      };
+      let t = hero + subTabs;
+      t += `<div class="tsum"><div class="tsum-n"><b>${ownT.size}</b><span>/ ${tTotal}</span></div><div class="tsum-r"><div class="tsum-b"><span style="width:${donePct}%"></span></div>
+        <p>${near ? `いちばん近い称号は <b>${esc(near.t)}</b>。あと ${Number(near.g - near.v).toLocaleString()} です。` : tprog.length ? (todo.length ? '回数で数える称号は、全部取りました。' : '称号を全部取りました。') : '進み具合は、ゲームサーバーの ZeHud が 0.99.75 になると、次にサーバーで遊んだあとから出ます。'}</p></div></div>`;
+      t += shead('OWNED', '持っている称号', '選ぶと付け替わり、ゲームの中にも反映されます。');
+      t += `<div class="titles" id="titleGrid">${got.map(card).join('')}<button type="button" class="tcard2 own none ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span><em class="tc-st">${sel ? '外す' : '付けている'}</em></button></div>`;
+      if (todo.length) { t += shead('LOCKED', 'まだの称号', tprog.length ? '取れそうな順' : ''); t += `<div class="titles">${todo.map(card).join('')}</div>`; }
+      el.innerHTML = t; bindPlayerHead(sid, shareUrl); bindTitles(); return;
+    }
+    let h = hero + subTabs + `<div class="stats pstats">
       ${statCell('勝率', pct(p.wins, p.rounds) + '%', `${(p.wins | 0).toLocaleString()} 勝 / ${(p.rounds | 0).toLocaleString()} ラウンド`, true)}
       ${statCell('遊んだ時間', fmtMin(p.playtime_min), '')}
       ${statCell('MVP', (pf.mvps | 0).toLocaleString(), '回')}
       ${pf.clears != null ? statCell('クリア', (pf.clears | 0).toLocaleString(), `${pf.maps | 0} マップ`) : ''}
       ${pf.login ? statCell('ログイン', (pf.login.streak | 0) + ' 日連続', `合計 ${pf.login.total | 0} 日`) : ''}
-      ${statCell('称号', (p.titles || []).length + ' / ' + (Array.isArray(pf.tprog) && pf.tprog.length ? new Set(pf.tprog.map((x) => x.t)).size : TITLES.length), '')}
+      ${statCell('称号', ownT.size + ' / ' + tTotal, '<a href="#/me/titles">進み具合を見る</a>')}
     </div>`;
     // インベントリ・ショップ (スキン・MVP の曲)
     const tracks = ((cat && cat.data && cat.data.tracks) || []).filter((t) => t && t.id);
@@ -1212,28 +1264,8 @@ function renderPlayer(sid, isMe) {
     h += shead('RECORD', '難易度・カテゴリ別の勝率');
     h += `<div class="brk">${DIFFS.filter((d) => !d.legacy).map((d) => brk(d.l, d.c, dget(d.k))).join('')}</div>`;
     h += `<div class="brk" style="margin-top:24px">${CATS.map((c) => brk(c.k, '', cget(c.k))).join('')}</div>`;
-    h += shead('TITLES', '称号', isMe ? '選ぶと付け替わり、ゲーム内にも反映されます。' : '');
-    const tprog = Array.isArray(pf.tprog) ? pf.tprog.filter((x) => x && x.t) : [];
-    if (tprog.length) {
-      const ownT = new Set(p.titles || []);
-      const rows = tprog.slice().sort((x, y) => (ownT.has(y.t) - ownT.has(x.t)) || ((y.g > 0 && y.v >= 0 ? y.v / y.g : 0) - (x.g > 0 && x.v >= 0 ? x.v / x.g : 0)));
-      h += `<div class="titles" id="titleGrid">${rows.map((x) => {
-        const own = ownT.has(x.t), canPick = isMe && own;
-        const pr = !own && x.v >= 0 && x.g > 0 ? `<div class="tprog"><div class="tprog-b"><span style="width:${Math.min(100, Math.floor(x.v * 100 / x.g))}%"></span></div><span class="tprog-n">${Number(Math.min(x.v, x.g)).toLocaleString()} / ${Number(x.g).toLocaleString()}</span></div>` : '';
-        const tag = canPick ? 'button type="button"' : 'div';
-        return `<${tag} class="tcard2 ${own ? 'own' : 'lock'} ${sel === x.t ? 'sel' : ''}" data-title="${esc(x.t)}"><b>${own ? '' : '<i class="ti ti-lock"></i> '}${esc(x.t)}</b><span>${esc(x.d)}</span>${pr}</${canPick ? 'button' : 'div'}>`;
-      }).join('')}${isMe ? `<button type="button" class="tcard2 ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span></button>` : ''}</div>`;
-    } else
-    h += `<div class="titles" id="titleGrid">${TITLES.map(([t, d]) => { const own = (p.titles || []).indexOf(t) >= 0; const tag = isMe && own ? 'button type="button"' : 'div'; return `<${tag} class="tcard2 ${own ? 'own' : 'lock'} ${sel === t ? 'sel' : ''}" data-title="${esc(t)}"><b>${own ? '' : '<i class="ti ti-lock"></i> '}${esc(t)}</b><span>${esc(d)}</span></${isMe && own ? 'button' : 'div'}>`; }).join('')}
-      ${isMe ? `<button type="button" class="tcard2 ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span></button>` : ''}</div>`;
     el.innerHTML = h;
     bindPlayerHead(sid, shareUrl);
-    if (isMe) $('titleGrid').onclick = (e) => {
-      const b = e.target.closest('button[data-title]'); if (!b) return;
-      loading(true);
-      fn('setTitle', { title: b.dataset.title }).then(() => { toast(b.dataset.title ? '称号を「' + b.dataset.title + '」にしました' : '称号を外しました'); renderPlayer(sid, true); })
-        .catch((er) => toast('称号を変えられませんでした: ' + er.message)).finally(() => loading(false));
-    };
     if (isMe && $('invBox')) $('invBox').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-skin]'); if (!b || b.classList.contains('on')) return;
       loading(true);
@@ -1328,11 +1360,11 @@ function onRoute() {
   else if (a === 'add') { route.page = 'edit'; show('pgEdit'); resetForm(); }
   else if (a === 'edit' && arg) { route.page = 'edit'; show('pgEdit'); startEdit(arg); }
   else if (a === 'ranking') { route.page = 'rank'; show('pgRank'); renderRank(); }
-  else if (a === 'me') { route.page = 'me'; show('pgPlayer'); renderPlayer(null, true); }
+  else if (a === 'me') { route.page = 'me'; show('pgPlayer'); renderPlayer(null, true, arg); }
   else if (a === 'player' && /^\d{17}$/.test(arg)) { route.page = 'player'; show('pgPlayer'); renderPlayer(arg, arg === auth.steamid); }
   else { route.page = 'browse'; show('pgBrowse'); renderBrowse(); }
   markNav();
-  document.title = ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧') + ' - ZE GUIDE';
+  document.title = (route.page === 'me' && arg === 'titles' ? '称号' : ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧')) + ' - ZE GUIDE';
 }
 window.addEventListener('hashchange', onRoute);
 

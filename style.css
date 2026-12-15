@@ -577,3 +577,33 @@ button.inv-i:hover{border-color:var(--fog2)}
 .tprog-b{flex:1;height:4px;background:var(--steel);border-radius:2px;overflow:hidden}
 .tprog-b span{display:block;height:100%;background:var(--gold)}
 .tprog-n{font-family:var(--disp);font-size:12px;color:var(--fog2);white-space:nowrap}
+/* マイページのタブ (プロフィール / 称号) */
+.ptabs{margin:28px 0 0}
+.ptabs a{flex:none;height:42px;padding:0 16px 0 0;margin-right:16px;border-bottom:2px solid transparent;margin-bottom:-1px;color:var(--mist);font-size:14px;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+.ptabs a:hover{color:var(--fog)}
+.ptabs a.on{color:var(--fog);border-bottom-color:var(--gold)}
+.ptab-n{font-family:var(--disp);font-size:13px;color:var(--mist)}
+.ptabs a.on .ptab-n{color:var(--gold)}
+.stat .s a{color:var(--gold)}
+/* 称号のページ */
+.tsum{display:flex;align-items:center;gap:28px;margin:28px 0 8px;padding:20px 0;border-bottom:1px solid var(--steel)}
+.tsum-n{display:flex;align-items:baseline;gap:6px;font-family:var(--disp);line-height:1}
+.tsum-n b{font-size:56px;font-weight:800;color:var(--gold)}
+.tsum-n span{font-size:22px;color:var(--mist)}
+.tsum-r{flex:1;min-width:0}
+.tsum-b{height:6px;background:var(--steel);border-radius:3px;overflow:hidden;max-width:520px}
+.tsum-b span{display:block;height:100%;background:var(--gold)}
+.tsum-r p{margin-top:10px;font-size:14px;color:var(--fog2)}
+.tsum-r p b{color:var(--fog)}
+.tcard2{position:relative}
+.tc-st{font-style:normal;font-size:12px;color:var(--mist);margin-top:2px}
+.tcard2.sel .tc-st{color:var(--gold)}
+.tcard2.todo b{color:var(--fog2)}
+.tcard2.todo b .ti{color:var(--mist);font-size:14px}
+.tprog-x{font-size:12px;color:var(--mist)}
+/* ほかのプレイヤーのページ */
+.tchips{display:flex;flex-wrap:wrap;gap:6px}
+.tchips span{padding:4px 10px;border:1px solid var(--steel2);border-radius:var(--r1);font-size:14px;color:var(--fog2)}
+.tchips span.on{border-color:var(--gold);color:var(--gold)}
+.pub-note{margin-top:28px;font-size:13px}
+@media (max-width:640px){.tsum{gap:18px}.tsum-n b{font-size:44px}}
