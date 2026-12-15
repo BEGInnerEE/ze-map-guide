@@ -1087,6 +1087,69 @@ const RAR_COLORS = ['', '#8fb3e6', '#b78cf0', '#f0a24a', '#f0d24a'];
 let mvpAudio = null;
 function stopPreview() { if (mvpAudio) { mvpAudio.pause(); mvpAudio = null; } document.querySelectorAll('.trk.playing').forEach((x) => x.classList.remove('playing')); }
 function ymdhm(sec) { const d = new Date(sec * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+// ───── シーズンパス・デイリー / ウィークリー・シーズンクエスト・ログイン (ゲームサーバーの ZeHud 0.99.76 から届く) ─────
+function spanJa(ms, ceilDays) {
+  if (!(ms > 0)) return '';
+  const m = Math.floor(ms / 60000);
+  if (m >= 1440) return (ceilDays ? Math.ceil(ms / 86400000) : Math.floor(m / 1440)) + ' 日';
+  return m >= 60 ? Math.floor(m / 60) + ' 時間' + (m % 60 ? ' ' + (m % 60) + ' 分' : '') : Math.max(1, m) + ' 分';
+}
+function questList(list, emptyMsg) {
+  if (!Array.isArray(list)) return `<div class="q-empty">${emptyMsg}</div>`;
+  return `<div class="qlist">${list.map((q) => {
+    const g = Math.max(1, Number(q.g) || 1), v = Math.min(g, Math.max(0, Number(q.p) || 0)), pc = q.done ? 100 : Math.floor(v * 100 / g);
+    return `<div class="q ${q.done ? 'done' : ''}">
+      <div class="q-h"><i class="ti ${q.done ? 'ti-circle-check-filled' : 'ti-circle-dashed'}"></i><b>${esc(q.n)}</b><span class="q-pct">${q.done ? '達成' : pc + '<small>%</small>'}</span></div>
+      <div class="q-bar"><span style="width:${pc}%"></span></div>
+      <div class="q-f"><span class="q-n">${Number(q.done ? g : v).toLocaleString()} / ${g.toLocaleString()}</span>${q.rw ? `<span class="q-rw">${esc(q.rw)}</span>` : ''}</div>
+    </div>`;
+  }).join('')}</div>`;
+}
+function seasonHtml(ps, shead) {
+  if (!ps || !ps.season) {
+    return `<div class="tnote" style="margin-top:28px"><i class="ti ti-info-circle"></i><div><b>シーズンパスとお題の進み具合は、まだ届いていません</b>ゲームサーバーの ZeHud を 0.99.76 にして、一度サーバーで遊ぶと、ここにシーズンパスのランク・デイリー・ウィークリー・シーズンクエスト・ログイン日数が出ます。</div></div>`;
+  }
+  const now = Date.now(), se = ps.season, tiers = Math.max(1, se.tiers | 0), tier = Math.min(tiers, se.tier | 0);
+  const ended = se.end && se.end < now;
+  const need = se.need | 0, cur = se.cur | 0, pc = need ? Math.min(100, Math.floor(cur * 100 / need)) : 100;
+  const rewards = Array.isArray(se.rewards) ? se.rewards : [];
+  const nextR = tier < tiers ? rewards[tier] : '';
+  let h = `<div class="sp">
+    <div class="sp-k"><span>${esc(se.name || '')}</span>${ended ? '<span class="sp-end">このシーズンは終わりました。新しいシーズンは、サーバーに入ると始まります</span>' : se.end ? `<span class="sp-left">残り ${spanJa(se.end - now, true)}</span>` : ''}</div>
+    <div class="sp-row"><div class="sp-rank"><small>ランク</small><b>${ended ? 0 : tier}</b><span>/ ${tiers}</span></div>
+      <div class="sp-r"><div class="sp-bar"><span style="width:${ended ? 0 : pc}%"></span></div>
+        <div class="sp-n">${ended ? '' : tier >= tiers ? 'ランクは最大です' : `次のランクまで <b>${(need - cur).toLocaleString()}</b> XP（${cur.toLocaleString()} / ${need.toLocaleString()}）`}</div></div></div>
+    ${!ended && nextR ? `<div class="sp-next"><i class="ti ti-gift"></i>次のごほうび（ランク ${tier + 1}）<b>${esc(nextR)}</b></div>` : ''}
+  </div>`;
+  h += shead('PASS', 'シーズンパスのごほうび', 'ランクが上がると、その場で自動でもらえます。横にスクロールできます');
+  h += `<div class="sp-track" id="spTrack">${rewards.map((r, i) => {
+    const t = i + 1, st = !ended && t <= tier ? 'got' : !ended && t === tier + 1 ? 'next' : '';
+    const big = t === 50 || t === tiers || t % 10 === 0 ? ' big' : '';
+    return `<div class="sp-c ${st}${big}" ${st === 'next' ? 'id="spNext"' : ''}><span class="sp-t">${t}</span><span class="sp-rw">${esc(r)}</span>${st === 'got' ? '<i class="ti ti-check"></i>' : ''}</div>`;
+  }).join('')}</div>`;
+  const dEnd = Number(ps.dailyEnd) || 0, wEnd = Number(ps.weeklyEnd) || 0;
+  const daily = dEnd > now ? ps.daily : null, weekly = wEnd > now ? ps.weekly : null;
+  const doneN = (l) => (Array.isArray(l) ? l.filter((q) => q.done).length + ' / ' + l.length + ' 達成' : '');
+  h += shead('DAILY', 'デイリー', [daily ? doneN(daily) : '', dEnd > now ? 'リセットまで ' + spanJa(dEnd - now) : '', ps.dailyAll ? '全部達成で ' + esc(ps.dailyAll) : ''].filter(Boolean).join('　'));
+  h += questList(daily, '今日のデイリーは、今日サーバーに入ると決まります。');
+  h += shead('WEEKLY', 'ウィークリー', [weekly ? doneN(weekly) : '', wEnd > now ? 'リセットまで ' + spanJa(wEnd - now) : '', ps.weeklyAll ? '全部達成で ' + esc(ps.weeklyAll) : ''].filter(Boolean).join('　'));
+  h += questList(weekly, '今週のウィークリーは、今週サーバーに入ると決まります。');
+  h += shead('SEASON QUEST', 'シーズンクエスト', 'シーズン中に 1 回ずつ');
+  h += questList(ended ? null : ps.squest, 'このシーズンのクエストは、サーバーに入ると決まります。');
+  const lg = ps.login || {};
+  const idx = Math.min(6, Math.max(0, lg.idx | 0)), start = Math.max(1, (lg.today ? (lg.streak | 0) : (lg.streak | 0) + 1) - idx);
+  h += shead('LOGIN', 'ログイン', `${lg.streak | 0} 日連続　合計 ${lg.total | 0} 日`);
+  h += `<div class="lg">${(Array.isArray(lg.cells) ? lg.cells : []).slice(0, 7).map((c, i) => {
+    const st = i < idx || (i === idx && lg.today) ? 'got' : i === idx ? 'today' : '';
+    return `<div class="lg-c ${st}"><span class="lg-d">連続 ${start + i} 日目</span><span class="lg-rw">${esc(c)}</span><span class="lg-s">${st === 'got' ? (i === idx ? '今日もらいました' : 'もらいました') : st === 'today' ? '今日入るともらえます' : ''}</span></div>`;
+  }).join('')}</div>`;
+  h += `<p class="hint sp-foot">お題は、サーバーに ${ps.minPlayers | 0 || 10} 人以上いるときだけ進みます。${ps.at ? `この内容は ${ymdhm(Math.floor(ps.at / 1000))} にサーバーから届いたものです。` : ''}</p>`;
+  return h;
+}
+function bindSeason() {
+  const tr = $('spTrack'), nx = $('spNext');
+  if (tr && nx) tr.scrollLeft = Math.max(0, nx.offsetLeft - tr.offsetLeft - 120);
+}
 function renderPlayer(sid, isMe, sub) {
   const el = $('pgPlayer');
   stopPreview();
@@ -1095,7 +1158,7 @@ function renderPlayer(sid, isMe, sub) {
     $('loginBtn2').onclick = login; return;
   }
   if (isMe) sid = auth.steamid;
-  const subPage = isMe && sub === 'titles' ? 'titles' : '';
+  const subPage = isMe && (sub === 'titles' || sub === 'season') ? sub : '';
   el.innerHTML = '<p class="hint" style="padding:44px 0">読み込み中</p>';
   const one = (q) => rest(q).then((r) => (Array.isArray(r) ? r[0] : null)).catch(() => null);
   // ほかの人のページは、名前・アイコン・レベル・称号・勝率だけ (ポイントや持ち物は読まない)
@@ -1138,7 +1201,7 @@ function renderPlayer(sid, isMe, sub) {
     const tprog = Array.isArray(pf.tprog) ? pf.tprog.filter((x) => x && x.t) : [];
     const tlist = tprog.length ? tprog.map((x) => ({ t: String(x.t), d: String(x.d || ''), v: Number(x.v), g: Number(x.g) })) : TITLES.map(([t, d]) => ({ t, d, v: -1, g: 0 }));
     const tTotal = new Set(tlist.map((x) => x.t).concat([...ownT])).size;
-    const subTabs = isMe ? `<nav class="tabs ptabs" aria-label="マイページ"><a href="#/me" class="${subPage ? '' : 'on'}">プロフィール</a><a href="#/me/titles" class="${subPage === 'titles' ? 'on' : ''}">称号<span class="ptab-n">${ownT.size} / ${tTotal}</span></a></nav>` : '';
+    const subTabs = isMe ? `<nav class="tabs ptabs" aria-label="マイページ"><a href="#/me" class="${subPage ? '' : 'on'}">プロフィール</a><a href="#/me/season" class="${subPage === 'season' ? 'on' : ''}">シーズン${pf.pass && pf.pass.season ? `<span class="ptab-n">ランク ${pf.pass.season.tier | 0}</span>` : ''}</a><a href="#/me/titles" class="${subPage === 'titles' ? 'on' : ''}">称号<span class="ptab-n">${ownT.size} / ${tTotal}</span></a></nav>` : '';
     const bindTitles = () => {
       if (!isMe || !$('titleGrid')) return;
       $('titleGrid').onclick = (e) => {
@@ -1156,6 +1219,7 @@ function renderPlayer(sid, isMe, sub) {
       o += '<p class="hint pub-note">ほかのプレイヤーのページに出るのは、名前・アイコン・レベル・称号・勝率だけです。</p>';
       el.innerHTML = o; bindPlayerHead(sid, shareUrl); return;
     }
+    if (subPage === 'season') { el.innerHTML = hero + subTabs + seasonHtml(pf.pass, shead); bindPlayerHead(sid, shareUrl); bindSeason(); return; }
     if (subPage === 'titles') {
       // 称号のページ: 上に取得数、持っている称号 (付け替え)、まだの称号 (進み具合 %)
       const hasProg = tprog.length > 0;
@@ -1206,7 +1270,7 @@ function renderPlayer(sid, isMe, sub) {
       ${statCell('遊んだ時間', fmtMin(p.playtime_min), '')}
       ${statCell('MVP', (pf.mvps | 0).toLocaleString(), '回')}
       ${pf.clears != null ? statCell('クリア', (pf.clears | 0).toLocaleString(), `${pf.maps | 0} マップ`) : ''}
-      ${pf.login ? statCell('ログイン', (pf.login.streak | 0) + ' 日連続', `合計 ${pf.login.total | 0} 日`) : ''}
+      ${(() => { const lg = (pf.pass && pf.pass.login) || pf.login; return lg ? statCell('ログイン', (lg.streak | 0) + ' 日連続', `合計 ${lg.total | 0} 日`) : ''; })()}
       ${statCell('称号', ownT.size + ' / ' + tTotal, '<a href="#/me/titles">進み具合を見る</a>')}
     </div>`;
     // インベントリ・ショップ (スキン・MVP の曲)
@@ -1386,7 +1450,7 @@ function onRoute() {
   else if (a === 'player' && /^\d{17}$/.test(arg)) { route.page = 'player'; show('pgPlayer'); renderPlayer(arg, arg === auth.steamid); }
   else { route.page = 'browse'; show('pgBrowse'); renderBrowse(); }
   markNav();
-  document.title = (route.page === 'me' && arg === 'titles' ? '称号' : ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧')) + ' - ZE GUIDE';
+  document.title = (route.page === 'me' && arg === 'titles' ? '称号' : route.page === 'me' && arg === 'season' ? 'シーズン' : ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧')) + ' - ZE GUIDE';
 }
 window.addEventListener('hashchange', onRoute);
 
