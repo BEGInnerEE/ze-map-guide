@@ -1157,26 +1157,48 @@ function renderPlayer(sid, isMe, sub) {
       el.innerHTML = o; bindPlayerHead(sid, shareUrl); return;
     }
     if (subPage === 'titles') {
-      // 称号のページ: 持っている称号 (付け替え) と、まだの称号の進み具合
+      // 称号のページ: 上に取得数、持っている称号 (付け替え)、まだの称号 (進み具合 %)
+      const hasProg = tprog.length > 0;
       const rate = (x) => (x.g > 0 && x.v >= 0 ? Math.min(1, x.v / x.g) : -1);
+      const pctOf = (x) => Math.floor(rate(x) * 100);
       const got = tlist.filter((x) => ownT.has(x.t));
       [...ownT].forEach((t) => { if (!got.some((x) => x.t === t)) got.push({ t, d: '', v: -1, g: 0 }); });
+      got.sort((a, b) => (b.t === sel) - (a.t === sel));
       const todo = tlist.filter((x) => !ownT.has(x.t)).sort((a, b) => rate(b) - rate(a));
       const near = todo.find((x) => rate(x) >= 0 && x.v < x.g);
       const donePct = tTotal ? Math.round(ownT.size * 100 / tTotal) : 0;
-      const card = (x) => {
-        if (ownT.has(x.t)) return `<button type="button" class="tcard2 own ${sel === x.t ? 'sel' : ''}" data-title="${esc(x.t)}"><b>${esc(x.t)}</b>${x.d ? `<span>${esc(x.d)}</span>` : ''}<em class="tc-st">${sel === x.t ? '付けている' : '付ける'}</em></button>`;
+      const ownCard = (x) => `<button type="button" class="tc own ${sel === x.t ? 'sel' : ''}" data-title="${esc(x.t)}">
+          <span class="tc-h"><i class="ti ti-circle-check"></i><b>${esc(x.t)}</b><em class="tc-act">${sel === x.t ? '付けている' : '付ける'}</em></span>
+          ${x.d ? `<span class="tc-d">${esc(x.d)}</span>` : ''}</button>`;
+      const lockCard = (x) => {
         const r = rate(x);
-        const pr = r >= 0 ? `<div class="tprog"><div class="tprog-b"><span style="width:${Math.floor(r * 100)}%"></span></div><span class="tprog-n">${Number(Math.min(x.v, x.g)).toLocaleString()} / ${Number(x.g).toLocaleString()}</span></div>`
-          : `<div class="tprog tprog-x">${tprog.length ? '回数では数えない称号' : '進み具合はまだ届いていません'}</div>`;
-        return `<div class="tcard2 todo"><b><i class="ti ti-lock"></i> ${esc(x.t)}</b><span>${esc(x.d)}</span>${pr}</div>`;
+        let right, foot;
+        if (r >= 0) {
+          right = `<span class="tc-pct">${pctOf(x)}<small>%</small></span>`;
+          foot = `<div class="tc-bar"><span style="width:${pctOf(x)}%"></span></div><span class="tc-n">${Number(Math.min(x.v, x.g)).toLocaleString()} / ${Number(x.g).toLocaleString()}<span>あと ${Number(Math.max(0, x.g - x.v)).toLocaleString()}</span></span>`;
+        } else if (hasProg) {
+          right = '<span class="tc-pct tc-na">条件</span>';
+          foot = '<span class="tc-n tc-note">回数では数えません。条件を満たすと取れます</span>';
+        } else {
+          right = '<span class="tc-pct tc-na">—<small>%</small></span>';
+          foot = '<div class="tc-bar tc-bar-x"></div><span class="tc-n tc-note">記録待ち</span>';
+        }
+        return `<div class="tc lock"><span class="tc-h"><i class="ti ti-lock"></i><b>${esc(x.t)}</b>${right}</span><span class="tc-d">${esc(x.d)}</span>${foot}</div>`;
       };
       let t = hero + subTabs;
-      t += `<div class="tsum"><div class="tsum-n"><b>${ownT.size}</b><span>/ ${tTotal}</span></div><div class="tsum-r"><div class="tsum-b"><span style="width:${donePct}%"></span></div>
-        <p>${near ? `いちばん近い称号は <b>${esc(near.t)}</b>。あと ${Number(near.g - near.v).toLocaleString()} です。` : tprog.length ? (todo.length ? '回数で数える称号は、全部取りました。' : '称号を全部取りました。') : '進み具合は、ゲームサーバーの ZeHud が 0.99.75 になると、次にサーバーで遊んだあとから出ます。'}</p></div></div>`;
-      t += shead('OWNED', '持っている称号', '選ぶと付け替わり、ゲームの中にも反映されます。');
-      t += `<div class="titles" id="titleGrid">${got.map(card).join('')}<button type="button" class="tcard2 own none ${sel ? '' : 'sel'}" data-title=""><b>称号なし</b><span>名前の前に何も付けない</span><em class="tc-st">${sel ? '外す' : '付けている'}</em></button></div>`;
-      if (todo.length) { t += shead('LOCKED', 'まだの称号', tprog.length ? '取れそうな順' : ''); t += `<div class="titles">${todo.map(card).join('')}</div>`; }
+      t += `<div class="tsum">
+        <div class="tsum-k">取得した称号</div>
+        <div class="tsum-row"><div class="tsum-n"><b>${ownT.size}</b><span>/ ${tTotal}</span></div>
+          <div class="tsum-r"><div class="tsum-b"><span style="width:${donePct}%"></span></div><span class="tsum-p">${donePct}%</span></div></div>
+        ${near ? `<p class="tsum-next"><i class="ti ti-target-arrow"></i>次に取れそうな称号 <b>${esc(near.t)}</b> ${pctOf(near)}%・あと ${Number(near.g - near.v).toLocaleString()}</p>` : ''}
+      </div>`;
+      if (!hasProg && todo.length) t += `<div class="tnote"><i class="ti ti-info-circle"></i><div><b>まだの称号の進み具合 (%) は、まだ届いていません</b>ゲームサーバーの ZeHud を 0.99.75 にして、一度サーバーで遊ぶと、ここに何 % まで進んだかが出ます。</div></div>`;
+      if (todo.length) {
+        t += shead('LOCKED', 'まだの称号', hasProg ? '進んでいる順。% は今どこまで進んだか' : '');
+        t += `<div class="tgrid">${todo.map(lockCard).join('')}</div>`;
+      }
+      t += shead('OWNED', '持っている称号', 'カードを押すと、その称号を名前の前に付けます。ゲームの中にも反映されます。');
+      t += `<div class="tgrid" id="titleGrid">${got.map(ownCard).join('')}<button type="button" class="tc own none ${sel ? '' : 'sel'}" data-title=""><span class="tc-h"><i class="ti ti-circle-off"></i><b>称号なし</b><em class="tc-act">${sel ? '外す' : '付けている'}</em></span><span class="tc-d">名前の前に何も付けない</span></button></div>`;
       el.innerHTML = t; bindPlayerHead(sid, shareUrl); bindTitles(); return;
     }
     let h = hero + subTabs + `<div class="stats pstats">

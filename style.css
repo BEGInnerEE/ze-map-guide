@@ -586,21 +586,49 @@ button.inv-i:hover{border-color:var(--fog2)}
 .ptabs a.on .ptab-n{color:var(--gold)}
 .stat .s a{color:var(--gold)}
 /* 称号のページ */
-.tsum{display:flex;align-items:center;gap:28px;margin:28px 0 8px;padding:20px 0;border-bottom:1px solid var(--steel)}
+.tsum{margin:28px 0 0;padding:22px 24px;background:var(--deck);border:1px solid var(--steel);border-radius:var(--r2)}
+.tsum-k{font-size:13px;color:var(--mist)}
+.tsum-row{display:flex;align-items:center;gap:24px;margin-top:4px}
 .tsum-n{display:flex;align-items:baseline;gap:6px;font-family:var(--disp);line-height:1}
-.tsum-n b{font-size:56px;font-weight:800;color:var(--gold)}
+.tsum-n b{font-size:52px;font-weight:800;color:var(--gold)}
 .tsum-n span{font-size:22px;color:var(--mist)}
-.tsum-r{flex:1;min-width:0}
-.tsum-b{height:6px;background:var(--steel);border-radius:3px;overflow:hidden;max-width:520px}
+.tsum-r{flex:1;min-width:0;display:flex;align-items:center;gap:12px}
+.tsum-b{flex:1;max-width:560px;height:8px;background:var(--steel);border-radius:4px;overflow:hidden}
 .tsum-b span{display:block;height:100%;background:var(--gold)}
-.tsum-r p{margin-top:10px;font-size:14px;color:var(--fog2)}
-.tsum-r p b{color:var(--fog)}
-.tcard2{position:relative}
-.tc-st{font-style:normal;font-size:12px;color:var(--mist);margin-top:2px}
-.tcard2.sel .tc-st{color:var(--gold)}
-.tcard2.todo b{color:var(--fog2)}
-.tcard2.todo b .ti{color:var(--mist);font-size:14px}
-.tprog-x{font-size:12px;color:var(--mist)}
+.tsum-p{font-family:var(--disp);font-size:18px;font-weight:700;color:var(--fog2)}
+.tsum-next{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--steel);font-size:14px;color:var(--fog2)}
+.tsum-next .ti{color:var(--gold);font-size:17px}
+.tsum-next b{color:var(--fog)}
+.tnote{display:flex;gap:12px;margin-top:12px;padding:14px 18px;border:1px solid var(--steel2);border-left:3px solid var(--gold);border-radius:var(--r2);font-size:13px;color:var(--fog2)}
+.tnote .ti{font-size:20px;color:var(--gold);flex:none}
+.tnote b{display:block;color:var(--fog);font-size:14px;margin-bottom:2px}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.tc{display:flex;flex-direction:column;gap:8px;text-align:left;background:var(--deck);border:1px solid var(--steel);border-radius:var(--r2);padding:16px 18px;color:var(--fog);font:inherit}
+.tc-h{display:flex;align-items:center;gap:8px;min-width:0}
+.tc-h b{font-size:16px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tc-h .ti{font-size:17px;flex:none}
+.tc-d{font-size:13px;color:var(--mist);line-height:1.55}
+.tc.lock .tc-h .ti{color:var(--mist)}
+.tc-pct{margin-left:auto;font-family:var(--disp);font-size:26px;font-weight:800;line-height:1;color:var(--gold);flex:none}
+.tc-pct small{font-size:14px;margin-left:1px}
+.tc-pct.tc-na{color:var(--mist);font-size:20px}
+.tc-pct.tc-na:not(:has(small)){font-family:var(--jp);font-size:12px;font-weight:500;padding:3px 8px;border:1px solid var(--steel2);border-radius:var(--r1)}
+.tc-bar{height:6px;background:var(--steel);border-radius:3px;overflow:hidden;margin-top:auto}
+.tc-bar span{display:block;height:100%;background:var(--gold)}
+.tc-bar-x{background:repeating-linear-gradient(-45deg,var(--steel) 0 6px,var(--deck2) 6px 12px)}
+.tc-n{display:flex;justify-content:space-between;gap:8px;font-family:var(--disp);font-size:13px;color:var(--fog2)}
+.tc-n span{color:var(--mist)}
+.tc-n.tc-note{font-family:var(--jp);font-size:12px;color:var(--mist)}
+.tc.own{cursor:pointer}
+.tc.own .tc-h .ti{color:var(--gold)}
+.tc.own:hover{border-color:var(--steel2);background:var(--deck2)}
+.tc.own:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.tc-act{margin-left:auto;flex:none;font-style:normal;font-size:12px;padding:3px 10px;border:1px solid var(--steel2);border-radius:var(--r1);color:var(--fog2)}
+.tc.own:hover .tc-act{border-color:var(--gold);color:var(--gold)}
+.tc.sel{border-color:var(--gold);background:var(--gold-soft)}
+.tc.sel .tc-act{background:var(--gold);border-color:var(--gold);color:var(--gold-ink);font-weight:700}
+.tc.none .tc-h .ti{color:var(--mist)}
+@media (max-width:640px){.tsum{padding:18px}.tsum-row{gap:16px}.tsum-n b{font-size:42px}.tgrid{grid-template-columns:1fr}}
 /* ほかのプレイヤーのページ */
 .tchips{display:flex;flex-wrap:wrap;gap:6px}
 .tchips span{padding:4px 10px;border:1px solid var(--steel2);border-radius:var(--r1);font-size:14px;color:var(--fog2)}
