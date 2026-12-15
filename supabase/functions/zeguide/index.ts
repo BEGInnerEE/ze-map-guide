@@ -527,7 +527,9 @@ async function handle(req: Request): Promise<Response> {
       // ZeHud (ゲームサーバー) → 戦績
       if (!(await zekitOk(body.secret))) return fail("secret", 403);
       const players: any[] = Array.isArray(body.players) ? body.players.slice(0, 500) : [];
-      const rows = [];
+      // プロフィールを送ってこない古い ZeHud のときは、profile の列に触らない (サイトのインベントリを消さないため)
+      const hasProfile = players.some((p) => p && typeof p.profile === "object" && p.profile);
+      const rows: Record<string, unknown>[] = [];
       for (const p of players) {
         if (!/^\d{17}$/.test(String(p.steamid ?? ""))) continue;
         rows.push({
@@ -540,7 +542,7 @@ async function handle(req: Request): Promise<Response> {
           titles: Array.isArray(p.titles) ? p.titles.map(String).slice(0, 100) : [],
           sel_title: String(p.sel_title ?? ""),
           stats: typeof p.stats === "object" && p.stats ? p.stats : {},
-          profile: cleanProfile(p.profile) ?? {},   // まとめて送るので、全員に同じ列が要る
+          ...(hasProfile ? { profile: cleanProfile(p.profile) ?? {} } : {}),   // まとめて送るので、全員に同じ列が要る
           updated_at: new Date().toISOString(),
         });
         // ゲームの中で称号を変えた (sel_at がサイトの設定より新しい) → サイトの設定も合わせる
@@ -556,7 +558,7 @@ async function handle(req: Request): Promise<Response> {
         }
       }
       if (rows.length) await db("players?on_conflict=steamid", { method: "POST", body: JSON.stringify(rows) }, "resolution=merge-duplicates,return=minimal");
-      await fillAvatars(rows.map((r) => r.steamid), 8).catch(() => 0);
+      await fillAvatars(rows.map((r) => String(r.steamid)), 8).catch(() => 0);
       return json({ ok: true, players: rows.length });
     }
     case "zekitMap": {
