@@ -1150,6 +1150,38 @@ function bindSeason() {
   const tr = $('spTrack'), nx = $('spNext');
   if (tr && nx) tr.scrollLeft = Math.max(0, nx.offsetLeft - tr.offsetLeft - 120);
 }
+// ================= MVP の曲の管理 (管理人だけ。#/admin/mvp) =================
+// 管理人でない人には、ページも入り口も出さない (サイトの処理も Edge Function が管理人か確かめる)
+function loadScriptOnce(src) {
+  if (document.querySelector('script[data-src="' + src + '"]')) return Promise.resolve();
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src + '?v=' + Date.now().toString(36).slice(0, 5); s.dataset.src = src; s.onload = res; s.onerror = () => rej(new Error(src + ' を読み込めませんでした')); document.head.appendChild(s); });
+}
+function renderMvpAdmin() {
+  const el = $('pgPlayer');
+  stopPreview();
+  if (!auth.admin) { el.innerHTML = '<div class="empty-box" style="margin-top:32px"><b>ページが見つかりません</b><a href="#/">マップ一覧へ</a></div>'; return; }
+  el.innerHTML = '<p class="hint" style="padding:44px 0">読み込み中</p>';
+  loadScriptOnce('mvp-audio.js').then(() => loadScriptOnce('mvp-admin.js')).then(() => window.MvpAdmin.render(el))
+    .catch((e) => { el.innerHTML = `<div class="empty-box" style="margin-top:32px"><b>読み込めませんでした</b>${esc(e.message)}</div>`; });
+}
+// MVP の曲の一覧 = ゲームサーバーから届いた一覧 (site_kv mvp) + 管理人がサイトで変えた所 (site_kv mvp_site)。
+// サイトで足した曲は、ゲームに反映したものだけ (Edge Function の mvpCatalog と同じ)
+function mergeMvpCatalog(cat, site) {
+  const S = (site && site.tracks) || {}, liveAt = Number(site && site.liveAt) || 0, live = (at) => !!at && at <= liveAt;
+  const m = (t, s) => {
+    const r = Object.assign({}, t); if (!s) return r;
+    if (typeof s.name === 'string' && s.name) r.name = s.name;
+    if (typeof s.artist === 'string') r.artist = s.artist;
+    if (typeof s.price === 'number' && isFinite(s.price)) r.price = s.price;
+    if (s.image) r.image = s.image;
+    if (s.added && s.audio) r.preview = s.audio;
+    return r;
+  };
+  const seen = new Set(), out = [];
+  ((cat && cat.tracks) || []).filter((t) => t && t.id).forEach((t) => { seen.add(String(t.id)); out.push(m(t, S[t.id])); });
+  Object.keys(S).forEach((id) => { const s = S[id]; if (!seen.has(id) && s && s.added && live(s.audioAt)) out.push(m({ id, name: id, artist: '', price: 0, preview: '' }, s)); });
+  return out;
+}
 function renderPlayer(sid, isMe, sub) {
   const el = $('pgPlayer');
   stopPreview();
@@ -1166,7 +1198,8 @@ function renderPlayer(sid, isMe, sub) {
   Promise.all([loadPlayers(true), one((isMe ? 'player_prefs?select=*' : 'player_prefs?select=sel_title') + '&steamid=eq.' + sidQ),
     one((isMe ? 'players?select=profile,updated_at,credits,playtime_min' : 'players?select=lv:profile->lv') + '&steamid=eq.' + sidQ),
     isMe ? one('site_kv?select=data&key=eq.mvp') : none, isMe ? one('site_kv?select=data&key=eq.mvp_previews') : none,
-    isMe ? one('site_kv?select=data&key=eq.skins') : none, isMe ? one('site_kv?select=data&key=eq.server') : none]).then(([ps, pref, prow, cat, prev, skc, srv]) => {
+    isMe ? one('site_kv?select=data&key=eq.skins') : none, isMe ? one('site_kv?select=data&key=eq.server') : none,
+    isMe ? one('site_kv?select=data&key=eq.mvp_site') : none]).then(([ps, pref, prow, cat, prev, skc, srv, msite]) => {
     const p0 = ps.find((x) => x.steamid === sid) || (isMe && auth.player) || null;
     const p = p0 && isMe && prow ? Object.assign({}, p0, { credits: prow.credits, playtime_min: prow.playtime_min }) : p0;
     const pf = isMe ? ((prow && prow.profile) || {}) : { lv: prow ? Number(prow.lv) || 0 : 0 };
@@ -1274,7 +1307,7 @@ function renderPlayer(sid, isMe, sub) {
       ${statCell('称号', ownT.size + ' / ' + tTotal, '<a href="#/me/titles">進み具合を見る</a>')}
     </div>`;
     // インベントリ・ショップ (スキン・MVP の曲)
-    const tracks = ((cat && cat.data && cat.data.tracks) || []).filter((t) => t && t.id);
+    const tracks = mergeMvpCatalog(cat && cat.data, msite && msite.data);
     const previews = (prev && prev.data) || {};
     const owned = new Set(((pf.mvp && pf.mvp.owned) || []).concat(tracks.filter((t) => !(t.price > 0)).map((t) => t.id)));
     // サイトで選んだ曲・スキン (player_prefs) が、ゲームから届いた記録より新しければ、そちらを今の物として見せる
@@ -1294,7 +1327,7 @@ function renderPlayer(sid, isMe, sub) {
         ? `<span class="trk-price">${Number(t.price || 0).toLocaleString()} pt</span>${isMe ? `<button type="button" class="btn sm buy" data-buy="mvp" data-id="${esc(t.id)}" ${alive && credits >= t.price ? '' : 'disabled'}>${credits >= t.price ? '買う' : 'ポイント不足'}</button>` : ''}`
         : on ? '<span class="trk-on">使用中</span>' : isMe ? `<button type="button" class="btn sm" data-pick="${esc(t.id)}">この曲にする</button>` : '<span class="trk-own">所持</span>';
       return `<div class="trk ${on && mode !== 'shop' ? 'on' : ''}" data-tid="${esc(t.id)}">
-        <button type="button" class="trk-play" data-play="${esc(t.id)}" data-url="${esc(url)}" ${url ? '' : 'disabled'} aria-label="${esc(t.name)} を試聴"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-pause-filled"></i></button>
+        <button type="button" class="trk-play ${t.image ? 'has-art' : ''}" ${t.image ? `style="--art:url('${safeUrl(t.image)}')"` : ''} data-play="${esc(t.id)}" data-url="${esc(url)}" ${url ? '' : 'disabled'} aria-label="${esc(t.name)} を試聴"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-pause-filled"></i></button>
         <div class="trk-t"><b>${esc(t.name)}</b><span>${esc(t.artist || '')}${url ? '' : (t.artist ? '　' : '') + '試聴なし'}</span></div>
         <div class="trk-s">${right}</div>
         ${isMe && auth.admin ? `<label class="trk-adm" title="試聴の音を上げる (管理人)"><i class="ti ti-upload"></i><input type="file" accept="audio/*" hidden data-prevup="${esc(t.id)}"></label>` : ''}
@@ -1312,7 +1345,7 @@ function renderPlayer(sid, isMe, sub) {
       h += `<div class="inv-g"><div class="ld-k">スキン</div><dl class="ld-dl"><div><dt>人間</dt><dd>${esc(pf.skins.human || '標準')}</dd></div><div><dt>ゾンビ</dt><dd>${esc(pf.skins.zombie || 'おまかせ')}</dd></div></dl></div>`;
     }
     const ownTr = tracks.filter((t) => owned.has(t.id));
-    h += `<div class="inv-g inv-wide"><div class="ld-k">MVP の曲 <span class="inv-n">ラウンド MVP になったとき、選んだ曲がサーバー全員に流れます</span></div>${ownTr.length ? `<div class="trks" id="trks">${ownTr.map((t) => trkRow(t, 'inv')).join('')}${isMe && curMvp ? '<button type="button" class="trk-none" data-pick="">MVP の曲を外す</button>' : ''}</div>` : '<p class="hint">まだありません。ショップで買えます。</p>'}</div>`;
+    h += `<div class="inv-g inv-wide"><div class="ld-k">MVP の曲 <span class="inv-n">ラウンド MVP になったとき、選んだ曲がサーバー全員に流れます</span>${isMe && auth.admin ? '<a class="inv-adm" href="#/admin/mvp"><i class="ti ti-settings"></i>曲の管理 (管理人)</a>' : ''}</div>${ownTr.length ? `<div class="trks" id="trks">${ownTr.map((t) => trkRow(t, 'inv')).join('')}${isMe && curMvp ? '<button type="button" class="trk-none" data-pick="">MVP の曲を外す</button>' : ''}</div>` : '<p class="hint">まだありません。ショップで買えます。</p>'}</div>`;
     h += '</div>';
     if (isMe) {
       const shopH = hCat.filter((x) => !ownH.has(x.id)), shopT = tracks.filter((t) => !owned.has(t.id));
@@ -1448,9 +1481,10 @@ function onRoute() {
   else if (a === 'ranking') { route.page = 'rank'; show('pgRank'); renderRank(); }
   else if (a === 'me') { route.page = 'me'; show('pgPlayer'); renderPlayer(null, true, arg); }
   else if (a === 'player' && /^\d{17}$/.test(arg)) { route.page = 'player'; show('pgPlayer'); renderPlayer(arg, arg === auth.steamid); }
+  else if (a === 'admin' && arg === 'mvp') { route.page = 'admin'; show('pgPlayer'); renderMvpAdmin(); }
   else { route.page = 'browse'; show('pgBrowse'); renderBrowse(); }
   markNav();
-  document.title = (route.page === 'me' && arg === 'titles' ? '称号' : route.page === 'me' && arg === 'season' ? 'シーズン' : ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧')) + ' - ZE GUIDE';
+  document.title = (route.page === 'admin' ? 'MVP の曲の管理' : route.page === 'me' && arg === 'titles' ? '称号' : route.page === 'me' && arg === 'season' ? 'シーズン' : ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧')) + ' - ZE GUIDE';
 }
 window.addEventListener('hashchange', onRoute);
 
@@ -1460,6 +1494,7 @@ $('loginBtn').onclick = login;
 $('filterToggle').onclick = () => $('side').classList.toggle('open');
 $('adminBtn').onclick = () => { renderAdmin(); openModal('adminModal'); loadAll().then(renderAdmin); };
 $('adminReload').onclick = () => loadAll().then(renderAdmin);
+$('adminMvp').onclick = () => closeModal('adminModal');
 $('adminList').onclick = (e) => {
   const t = e.target.closest('[data-ap],[data-rj],[data-pap],[data-prj],[data-closeadmin]'); if (!t) return;
   if (t.dataset.closeadmin) { closeModal('adminModal'); return; }

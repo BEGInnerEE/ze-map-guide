@@ -158,6 +158,57 @@ async function kvPut(key: string, data: unknown): Promise<void> {
   await db("site_kv?on_conflict=key", { method: "POST", body: JSON.stringify({ key, data, updated_at: new Date().toISOString() }) }, "resolution=merge-duplicates,return=minimal");
 }
 
+// ───────── MVP の曲の管理 (管理人だけ。ZeHud 0.99.84) ─────────
+// site_kv "mvp_site" = { tracks: { [id]: 変更 }, buildAt, liveAt }
+//   変更: name / artist / price (無い項目は変えない)、image (画像の URL) + imageAt、
+//         サイトで足した曲は added: true + audio (-20 LUFS にした mp3 の URL) + audioAt
+//   buildAt: ZE.ps1 が HUD を作るときにサイトから曲と画像を取った時刻 (mvpBuild)
+//   liveAt : 管理人が「ゲームに反映」を押したときの buildAt。これより前に上げた音・画像は、ワークショップの HUD に入っている
+// 曲名・アーティスト・値段はすぐ反映。音と画像は HUD に入れてワークショップを更新しないと、ゲームでは使わない (live だけ)
+type SiteTrack = { name?: string; artist?: string; price?: number; image?: string; imageAt?: number; audio?: string; audioAt?: number; added?: boolean; createdAt?: number };
+type MvpSite = { tracks: Record<string, SiteTrack>; buildAt: number; liveAt: number };
+async function mvpSite(): Promise<MvpSite> {
+  const s = await kvGet("mvp_site");
+  const tracks = s?.tracks && typeof s.tracks === "object" && !Array.isArray(s.tracks) ? s.tracks : {};
+  return { tracks, buildAt: Number(s?.buildAt) || 0, liveAt: Number(s?.liveAt) || 0 };
+}
+async function mvpSitePut(s: MvpSite): Promise<void> {
+  await kvPut("mvp_site", s);
+}
+const isLive = (at: number | undefined, liveAt: number) => !!at && at <= liveAt;
+function mediaUrlOk(u: unknown): u is string {
+  return typeof u === "string" && u.length < 600 && u.startsWith(`${SB_URL}/storage/v1/object/public/${MEDIA_BUCKET}/`) && !/[\s"'<>]/.test(u);
+}
+function cleanText(x: unknown, n: number): string {
+  // 1 行・制御文字なし。ゲームの HUD の区切りに使う記号 (| ; , / ^ ~) は全角や空白に
+  return String(x ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[|;^~]/g, " ").replace(/,/g, "，").replace(/\//g, "・")
+    .replace(/["<>]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
+}
+function mergeTrack(t: any, s: SiteTrack | undefined, liveAt: number): any {
+  const r: any = { ...t };
+  if (!s) return r;
+  if (typeof s.name === "string" && s.name) r.name = s.name;
+  if (typeof s.artist === "string") r.artist = s.artist;
+  if (typeof s.price === "number" && Number.isFinite(s.price)) r.price = s.price;
+  if (s.image) { r.image = s.image; r.imageLive = isLive(s.imageAt, liveAt); }
+  if (s.added) { r.added = true; if (s.audio) r.preview = s.audio; r.live = isLive(s.audioAt, liveAt); }
+  return r;
+}
+// 曲の一覧 = ゲームサーバーから届いた一覧 + サイトでの変更。all = true は管理人用 (まだゲームに入っていない曲も出す)
+async function mvpCatalog(all = false): Promise<{ tracks: any[]; def: string; site: MvpSite }> {
+  const [cat, site] = await Promise.all([kvGet("mvp"), mvpSite()]);
+  const base: any[] = (Array.isArray(cat?.tracks) ? cat.tracks : []).filter((t: any) => t && t.id);
+  const seen = new Set<string>();
+  const tracks: any[] = [];
+  for (const t of base) { seen.add(String(t.id)); tracks.push(mergeTrack(t, site.tracks[t.id], site.liveAt)); }
+  for (const [id, s] of Object.entries(site.tracks)) {
+    if (seen.has(id) || !s?.added) continue;
+    if (!all && !isLive(s.audioAt, site.liveAt)) continue;
+    tracks.push(mergeTrack({ id, name: id, artist: "", price: 0, preview: "" }, s, site.liveAt));
+  }
+  return { tracks, def: String(cat?.def ?? ""), site };
+}
+
 // ───────── 画像 / 動画のアップロード (Storage: zeguide-media) ─────────
 const MEDIA_BUCKET = "zeguide-media";
 const MEDIA_MAX_VIDEO = 50 * 1048576;      // 無料プランの 1 ファイルの上限
@@ -369,8 +420,8 @@ async function handle(req: Request): Promise<Response> {
       if (!sid) return fail("ログインしてください", 401);
       const id = String(body.id ?? "").slice(0, 60);
       if (id) {
-        const cat = await kvGet("mvp");
-        const tr = (Array.isArray(cat?.tracks) ? cat.tracks : []).find((t: any) => String(t?.id) === id);
+        const cat = await mvpCatalog();
+        const tr = cat.tracks.find((t: any) => String(t?.id) === id);
         if (!tr) return fail("その曲はありません", 404);
         const pl = (await db("players?select=profile&steamid=eq." + sid).catch(() => []))?.[0];
         const owned: string[] = Array.isArray(pl?.profile?.mvp?.owned) ? pl.profile.mvp.owned.map(String) : [];
@@ -398,6 +449,110 @@ async function handle(req: Request): Promise<Response> {
       if (url) cur[id] = url; else delete cur[id];
       await kvPut("mvp_previews", cur);
       return json({ ok: true });
+    }
+    case "zekitMvpEdit": {
+      // ZeHud → ゲームの中で !mvpname / !mvpartist で変えた (サイトの変更として残す)
+      if (!(await zekitOk(body.secret))) return fail("secret", 403);
+      const id = String(body.id ?? "").slice(0, 60);
+      if (!/^[A-Za-z0-9_\-]{1,60}$/.test(id)) return fail("id");
+      const site = await mvpSite();
+      const s: SiteTrack = site.tracks[id] ?? {};
+      if (typeof body.name === "string") { const v = cleanText(body.name, 40); if (v) s.name = v; }
+      if (typeof body.artist === "string") s.artist = cleanText(body.artist, 40);
+      site.tracks[id] = s;
+      await mvpSitePut(site);
+      return json({ ok: true });
+    }
+    case "mvpAdmin": {
+      // 管理人: MVP の曲の一覧 (まだゲームに入っていない曲・画像も) と、HUD を作った時刻 / ゲームに反映した時刻
+      const sid = await session(body.token);
+      if (!(await isAdmin(sid))) return fail("管理人だけできます", 403);
+      const [cat, prev] = await Promise.all([mvpCatalog(true), kvGet("mvp_previews")]);
+      const { site } = cat;
+      // まだゲームに入っていない物 (HUD を作った後 / 作る前に上げた物)
+      let waitBuild = 0, waitLive = 0;
+      for (const s of Object.values(site.tracks)) {
+        for (const at of [s.added ? s.audioAt : 0, s.image ? s.imageAt : 0]) {
+          if (!at || at <= site.liveAt) continue;
+          if (at <= site.buildAt) waitLive++; else waitBuild++;
+        }
+      }
+      // 1 曲ごとの状態: kit = キットの曲 / live = ゲームで使える / wait = ワークショップの更新待ち / new = HUD にまだ入っていない
+      const state = (at: number | undefined) => !at ? "" : at <= site.liveAt ? "live" : at <= site.buildAt ? "wait" : "new";
+      const tracks = cat.tracks.map((t: any) => {
+        const s = site.tracks[t.id];
+        return { ...t, snd: s?.added ? state(s.audioAt) : "kit", img: s?.image ? state(s.imageAt) : "" };
+      });
+      return json({ ok: true, tracks, def: cat.def, previews: prev, buildAt: site.buildAt, liveAt: site.liveAt, waitBuild, waitLive });
+    }
+    case "mvpAdminSave": {
+      // 管理人: 曲名・アーティスト・値段・画像を変える / 曲を足す (create: true + audio)
+      const sid = await session(body.token);
+      if (!(await isAdmin(sid))) return fail("管理人だけできます", 403);
+      const site = await mvpSite();
+      const now = Date.now();
+      let id = String(body.id ?? "");
+      if (body.create) {
+        if (!mediaUrlOk(body.audio)) return fail("曲の音を先に上げてください");
+        id = "site_" + now.toString(36) + randomToken().slice(0, 4);
+        site.tracks[id] = { added: true, audio: body.audio, audioAt: now, createdAt: now, price: 2000 };
+      } else {
+        const cat = await mvpCatalog(true);
+        if (!cat.tracks.some((t: any) => String(t.id) === id)) return fail("その曲はありません", 404);
+        site.tracks[id] = site.tracks[id] ?? {};
+      }
+      const s = site.tracks[id];
+      if (body.name !== undefined) {
+        const v = cleanText(body.name, 40);
+        if (!v) return fail("曲名を入れてください");
+        s.name = v;
+      }
+      if (body.artist !== undefined) s.artist = cleanText(body.artist, 40);
+      if (body.price !== undefined) {
+        const v = Number(body.price);
+        if (!Number.isInteger(v) || v < 0 || v > 1000000) return fail("値段は 0〜1,000,000 の整数にしてください");
+        s.price = v;
+      }
+      if (body.image !== undefined) {
+        if (body.image === "") { delete s.image; delete s.imageAt; }
+        else if (mediaUrlOk(body.image)) { s.image = body.image; s.imageAt = now; }
+        else return fail("画像の URL がおかしいです");
+      }
+      if (s.added && !s.name) return fail("曲名を入れてください");
+      await mvpSitePut(site);
+      return json({ ok: true, id });
+    }
+    case "mvpAdminDelete": {
+      // 管理人: サイトで足した曲を消す (キットの曲は消せない)
+      const sid = await session(body.token);
+      if (!(await isAdmin(sid))) return fail("管理人だけできます", 403);
+      const id = String(body.id ?? "");
+      const site = await mvpSite();
+      if (!site.tracks[id]?.added) return fail("サイトで足した曲だけ消せます", 400);
+      delete site.tracks[id];
+      await mvpSitePut(site);
+      return json({ ok: true });
+    }
+    case "mvpAdminLive": {
+      // 管理人: 「ワークショップを更新した」→ 最後に HUD を作ったときに取った音・画像を、ゲームで使うようにする
+      const sid = await session(body.token);
+      if (!(await isAdmin(sid))) return fail("管理人だけできます", 403);
+      const site = await mvpSite();
+      if (!site.buildAt) return fail("まだ ZE.ps1 で HUD を作っていません (ZE.ps1 のサーバーの 7 → 6 → 1)", 409);
+      site.liveAt = site.buildAt;
+      await mvpSitePut(site);
+      return json({ ok: true, liveAt: site.liveAt });
+    }
+    case "mvpBuild": {
+      // ZE.ps1 (HUD を作るとき) → サイトで上げた MVP の曲の音と画像の一覧。取った時刻を buildAt に残す
+      const site = await mvpSite();
+      const now = Date.now();
+      const tracks = Object.entries(site.tracks)
+        .filter(([id, s]) => /^[a-z0-9_]{1,40}$/.test(id) && ((s.added && s.audio) || s.image))
+        .map(([id, s]) => ({ id, audio: s.added && s.audio ? s.audio : "", image: s.image ?? "" }));
+      site.buildAt = now;
+      await mvpSitePut(site);
+      return json({ ok: true, at: now, tracks });
     }
     case "zekitMvp": {
       // ZeHud (ゲームサーバー) → MVP 音楽の曲の一覧
@@ -439,8 +594,8 @@ async function handle(req: Request): Promise<Response> {
     }
     case "shop": {
       // ショップ: 売っているスキン・MVP の曲と、サーバーが動いているか
-      const [skins, mvp, srv] = await Promise.all([kvGet("skins"), kvGet("mvp"), kvGet("server")]);
-      return json({ ok: true, skins, mvp, alive: serverAlive(srv), server_at: srv?.at ?? null });
+      const [skins, cat, srv] = await Promise.all([kvGet("skins"), mvpCatalog(), kvGet("server")]);
+      return json({ ok: true, skins, mvp: { tracks: cat.tracks, def: cat.def }, alive: serverAlive(srv), server_at: srv?.at ?? null });
     }
     case "buy": {
       // サイトで買う → 予約 (pending)。ゲームサーバーが受け取って、お金を減らしてインベントリに入れる。
@@ -456,8 +611,8 @@ async function handle(req: Request): Promise<Response> {
       const pl = (await db("players?select=credits,profile&steamid=eq." + sid).catch(() => []))?.[0];
       if (!pl) return fail("まだゲームの記録がありません。一度ゲームで遊んでから買ってください", 409);
       if (kind === "mvp") {
-        const cat = await kvGet("mvp");
-        const tr = (Array.isArray(cat?.tracks) ? cat.tracks : []).find((t: any) => String(t?.id) === item);
+        const cat = await mvpCatalog();
+        const tr = cat.tracks.find((t: any) => String(t?.id) === item);
         if (!tr) return fail("その曲はありません", 404);
         price = Math.max(0, Number(tr.price) || 0); name = String(tr.name ?? item);
         const owned: string[] = Array.isArray(pl.profile?.mvp?.owned) ? pl.profile.mvp.owned.map(String) : [];
@@ -492,7 +647,19 @@ async function handle(req: Request): Promise<Response> {
       const old = new Date(Date.now() - 10 * 60 * 1000).toISOString();
       await db("purchases?status=eq.pending&created_at=lt." + old, { method: "PATCH", body: JSON.stringify({ status: "failed", msg: "サーバーが受け取れませんでした (お金は減っていません)", done_at: new Date().toISOString() }) }, "return=minimal").catch(() => {});
       const rows = await db("purchases?select=id,steamid,kind,item,price&status=eq.pending&order=created_at.asc&limit=50").catch(() => []);
-      return json({ ok: true, pending: rows ?? [] });
+      // 0.99.84: サイトで変えた MVP の曲 (名前・アーティスト・値段・ゲームに入った画像と曲)
+      const site = await mvpSite().catch(() => null);
+      const mvpSiteList = site ? Object.entries(site.tracks).map(([id, s]) => ({
+        id,
+        name: typeof s.name === "string" && s.name ? s.name : null,
+        artist: typeof s.artist === "string" ? s.artist : null,
+        price: typeof s.price === "number" && Number.isFinite(s.price) ? s.price : null,
+        art: isLive(s.imageAt, site.liveAt),
+        added: !!s.added,
+        sound: !!s.added && isLive(s.audioAt, site.liveAt),
+        preview: s.added && s.audio ? s.audio : "",
+      })) : null;
+      return json({ ok: true, pending: rows ?? [], ...(mvpSiteList ? { mvpSite: mvpSiteList } : {}) });
     }
     case "zekitPurchaseDone": {
       // ZeHud → 予約を反映した結果 [{id, ok, msg}]
