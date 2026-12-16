@@ -657,6 +657,9 @@ async function handle(req: Request): Promise<Response> {
         art: isLive(s.imageAt, site.liveAt),
         added: !!s.added,
         sound: !!s.added && isLive(s.audioAt, site.liveAt),
+        // 0.99.85: ZE.ps1 で HUD を作ったときに取った物 (「自分だけでテスト」のサーバーは、反映を押さなくてもこちらを使う)
+        artBuilt: isLive(s.imageAt, site.buildAt),
+        soundBuilt: !!s.added && isLive(s.audioAt, site.buildAt),
         preview: s.added && s.audio ? s.audio : "",
       })) : null;
       return json({ ok: true, pending: rows ?? [], ...(mvpSiteList ? { mvpSite: mvpSiteList } : {}) });
