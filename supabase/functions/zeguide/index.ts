@@ -165,7 +165,7 @@ async function kvPut(key: string, data: unknown): Promise<void> {
 //   buildAt: ZE.ps1 が HUD を作るときにサイトから曲と画像を取った時刻 (mvpBuild)
 //   liveAt : 管理人が「ゲームに反映」を押したときの buildAt。これより前に上げた音・画像は、ワークショップの HUD に入っている
 // 曲名・アーティスト・値段はすぐ反映。音と画像は HUD に入れてワークショップを更新しないと、ゲームでは使わない (live だけ)
-type SiteTrack = { name?: string; artist?: string; price?: number; image?: string; imageAt?: number; audio?: string; audioAt?: number; added?: boolean; createdAt?: number };
+type SiteTrack = { name?: string; artist?: string; work?: string; price?: number; image?: string; imageAt?: number; audio?: string; audioAt?: number; added?: boolean; createdAt?: number };
 type MvpSite = { tracks: Record<string, SiteTrack>; buildAt: number; liveAt: number };
 async function mvpSite(): Promise<MvpSite> {
   const s = await kvGet("mvp_site");
@@ -189,6 +189,7 @@ function mergeTrack(t: any, s: SiteTrack | undefined, liveAt: number): any {
   if (!s) return r;
   if (typeof s.name === "string" && s.name) r.name = s.name;
   if (typeof s.artist === "string") r.artist = s.artist;
+  if (typeof s.work === "string") r.work = s.work;   // 0.99.86: 作品名
   if (typeof s.price === "number" && Number.isFinite(s.price)) r.price = s.price;
   if (s.image) { r.image = s.image; r.imageLive = isLive(s.imageAt, liveAt); }
   if (s.added) { r.added = true; if (s.audio) r.preview = s.audio; r.live = isLive(s.audioAt, liveAt); }
@@ -508,6 +509,7 @@ async function handle(req: Request): Promise<Response> {
         s.name = v;
       }
       if (body.artist !== undefined) s.artist = cleanText(body.artist, 40);
+      if (body.work !== undefined) s.work = cleanText(body.work, 40);   // 0.99.86: 作品名 (空 = 出さない)
       if (body.price !== undefined) {
         const v = Number(body.price);
         if (!Number.isInteger(v) || v < 0 || v > 1000000) return fail("値段は 0〜1,000,000 の整数にしてください");
@@ -559,7 +561,7 @@ async function handle(req: Request): Promise<Response> {
       if (!(await zekitOk(body.secret))) return fail("secret", 403);
       const str = (x: unknown, n: number) => String(x ?? "").slice(0, n);
       const tracks = (Array.isArray(body.tracks) ? body.tracks : []).slice(0, 200)
-        .map((t: any) => ({ id: str(t?.id, 60), name: str(t?.name, 80), artist: str(t?.artist, 80), price: Math.max(0, Number(t?.price) || 0), preview: /^https:\/\//.test(String(t?.preview ?? "")) ? str(t.preview, 500) : "" }))
+        .map((t: any) => ({ id: str(t?.id, 60), name: str(t?.name, 80), artist: str(t?.artist, 80), work: str(t?.work, 80), price: Math.max(0, Number(t?.price) || 0), preview: /^https:\/\//.test(String(t?.preview ?? "")) ? str(t.preview, 500) : "" }))
         .filter((t: any) => t.id);
       await kvPut("mvp", { tracks, def: str(body.def, 60) });
       return json({ ok: true, tracks: tracks.length });
@@ -653,6 +655,7 @@ async function handle(req: Request): Promise<Response> {
         id,
         name: typeof s.name === "string" && s.name ? s.name : null,
         artist: typeof s.artist === "string" ? s.artist : null,
+        work: typeof s.work === "string" ? s.work : null,
         price: typeof s.price === "number" && Number.isFinite(s.price) ? s.price : null,
         art: isLive(s.imageAt, site.liveAt),
         added: !!s.added,

@@ -109,6 +109,7 @@
       <div class="ma-f">
         <label><span>曲名</span><input type="text" maxlength="40" data-k="name" value="${esc(t.name || '')}" data-v="${esc(t.name || '')}"></label>
         <label><span>アーティスト</span><input type="text" maxlength="40" data-k="artist" value="${esc(t.artist || '')}" data-v="${esc(t.artist || '')}" placeholder="なし"></label>
+        <label><span>作品名</span><input type="text" maxlength="40" data-k="work" value="${esc(t.work || '')}" data-v="${esc(t.work || '')}" placeholder="なし"></label>
         <label class="ma-price"><span>値段 (pt)</span><input type="number" min="0" max="1000000" step="100" data-k="price" value="${Number(t.price) || 0}" data-v="${Number(t.price) || 0}"></label>
       </div>
       <div class="ma-st">${chip(t.snd, '曲')}${t.img ? chip(t.img, '画像') : ''}<span class="ma-id">${esc(t.id)}</span></div>
@@ -136,6 +137,7 @@
         <div class="ma-f ma-f2">
           <label><span>曲名 (必須)</span><input type="text" maxlength="40" id="maName"></label>
           <label><span>アーティスト</span><input type="text" maxlength="40" id="maArtist" placeholder="なし"></label>
+          <label><span>作品名</span><input type="text" maxlength="40" id="maWork" placeholder="アニメ・ゲームなど (なくても OK)"></label>
           <label class="ma-price"><span>値段 (pt)</span><input type="number" min="0" max="1000000" step="100" id="maPrice" value="2000"></label>
           <label><span>画像 (なくても OK)</span><input type="file" accept="image/*" id="maImg"></label>
         </div>
@@ -298,7 +300,7 @@
     $('maCancel').onclick = () => { stop(); add = null; render(el); };
     $('maGo').onclick = () => {
       if (!add) return;
-      const name = $('maName').value.trim(), artist = $('maArtist').value.trim(), price = Number($('maPrice').value);
+      const name = $('maName').value.trim(), artist = $('maArtist').value.trim(), work = $('maWork').value.trim(), price = Number($('maPrice').value);
       const img = $('maImg').files && $('maImg').files[0];
       if (!name) { toast('曲名を入れてください'); $('maName').focus(); return; }
       if (!Number.isInteger(price) || price < 0 || price > 1000000) { toast('値段は 0〜1,000,000 の整数にしてください'); return; }
@@ -311,7 +313,7 @@
         toast('mp3 にして上げています');
         const mp3 = new File([encodeMp3(c.chs)], 'mvp.mp3', { type: 'audio/mpeg' });
         return Promise.all([uploadMedia(mp3), img ? squarePng(img).then(uploadMedia) : Promise.resolve('')]);
-      }).then(([audio, image]) => fn('mvpAdminSave', Object.assign({ create: true, audio, name, artist, price }, image ? { image } : {})))
+      }).then(([audio, image]) => fn('mvpAdminSave', Object.assign({ create: true, audio, name, artist, work, price }, image ? { image } : {})))
         .then(() => { toast(`「${name}」を足しました。ZE.ps1 で HUD を作ってワークショップを更新し、「ゲームに反映」を押すとゲームで使えます`); add = null; render(el); })
         .catch((e) => toast('追加できませんでした: ' + e.message)).finally(() => loading(false));
     };

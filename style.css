@@ -714,7 +714,7 @@ button.inv-i:hover{border-color:var(--fog2)}
 .ma-artbtn,.ma-artx{font-size:12px;color:var(--gold);cursor:pointer;background:none;border:0;padding:0}
 .ma-artx{color:var(--mist)}
 .ma-artbtn:hover,.ma-artx:hover{text-decoration:underline}
-.ma-f{grid-area:f;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 120px;gap:10px}
+.ma-f{grid-area:f;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 110px;gap:10px}
 .ma-f label{display:flex;flex-direction:column;gap:3px;min-width:0}
 .ma-f label>span,.ma-sel label>span{font-size:12px;color:var(--mist)}
 .ma-f input[type=text],.ma-f input[type=number],.ma-sel input[type=number]{height:36px;padding:0 10px;background:var(--night);border:1px solid var(--steel2);border-radius:var(--r1);width:100%;min-width:0}
@@ -745,7 +745,7 @@ button.inv-i:hover{border-color:var(--fog2)}
 .ma-len input[type=range]{width:200px;accent-color:var(--gold)}
 .ma-len input[type=number]{width:80px!important}
 .ma-meas{font-size:13px;color:var(--fog2)}
-.ma-f2{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 120px minmax(0,1fr)}
+.ma-f2{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 110px minmax(0,1fr)}
 .ma-go{display:flex;gap:10px}
 @media (max-width:760px){
   .ma-flow{grid-template-columns:1fr}
@@ -754,3 +754,6 @@ button.inv-i:hover{border-color:var(--fog2)}
   .ma-act{flex-direction:row;flex-wrap:wrap}
   .ma-f,.ma-f2{grid-template-columns:1fr}
 }
+
+/* 0.99.86: MVP の曲の作品名 */
+.trk-t .trk-w{display:block;font-size:12px;color:var(--gold)}

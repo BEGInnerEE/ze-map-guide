@@ -1172,6 +1172,7 @@ function mergeMvpCatalog(cat, site) {
     const r = Object.assign({}, t); if (!s) return r;
     if (typeof s.name === 'string' && s.name) r.name = s.name;
     if (typeof s.artist === 'string') r.artist = s.artist;
+    if (typeof s.work === 'string') r.work = s.work;
     if (typeof s.price === 'number' && isFinite(s.price)) r.price = s.price;
     if (s.image) r.image = s.image;
     if (s.added && s.audio) r.preview = s.audio;
@@ -1328,7 +1329,7 @@ function renderPlayer(sid, isMe, sub) {
         : on ? '<span class="trk-on">使用中</span>' : isMe ? `<button type="button" class="btn sm" data-pick="${esc(t.id)}">この曲にする</button>` : '<span class="trk-own">所持</span>';
       return `<div class="trk ${on && mode !== 'shop' ? 'on' : ''}" data-tid="${esc(t.id)}">
         <button type="button" class="trk-play ${t.image ? 'has-art' : ''}" ${t.image ? `style="--art:url('${safeUrl(t.image)}')"` : ''} data-play="${esc(t.id)}" data-url="${esc(url)}" ${url ? '' : 'disabled'} aria-label="${esc(t.name)} を試聴"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-pause-filled"></i></button>
-        <div class="trk-t"><b>${esc(t.name)}</b><span>${esc(t.artist || '')}${url ? '' : (t.artist ? '　' : '') + '試聴なし'}</span></div>
+        <div class="trk-t"><b>${esc(t.name)}</b><span>${esc(t.artist || '')}${url ? '' : (t.artist ? '　' : '') + '試聴なし'}</span>${t.work ? `<span class="trk-w">${esc(t.work)}</span>` : ''}</div>
         <div class="trk-s">${right}</div>
         ${isMe && auth.admin ? `<label class="trk-adm" title="試聴の音を上げる (管理人)"><i class="ti ti-upload"></i><input type="file" accept="audio/*" hidden data-prevup="${esc(t.id)}"></label>` : ''}
       </div>`;
