@@ -556,6 +556,32 @@ async function handle(req: Request): Promise<Response> {
       await mvpSitePut(site);
       return json({ ok: true, at: now, tracks });
     }
+    case "kitUpdate": {
+      // 0.99.87: ZE アプリの自動更新 (管理人だけ)。非公開の GitHub (KIT_REPO) の main の最新を調べる。
+      // download: true なら、zip を取る短い時間だけ使える URL を返す (GitHub のトークン KIT_GITHUB_TOKEN はここだけにある)
+      const sid = await session(body.token);
+      if (!(await isAdmin(sid))) return fail("キットの更新は管理人だけです", 403);
+      const tok = Deno.env.get("KIT_GITHUB_TOKEN") ?? "";
+      const repo = Deno.env.get("KIT_REPO") ?? "BEGInnerEE/ze-kit";
+      if (!tok) return fail("ZE GUIDE に GitHub のトークンがまだ入っていません (Supabase → Edge Functions → Secrets に KIT_GITHUB_TOKEN)", 503);
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return fail("KIT_REPO の形がおかしいです (持ち主/名前)", 503);
+      const gh = (p: string, init: RequestInit = {}) => fetch("https://api.github.com/repos/" + repo + p, {
+        ...init,
+        headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json", "User-Agent": "zeguide", "X-GitHub-Api-Version": "2022-11-28" },
+      });
+      const c = await gh("/commits/main");
+      if (!c.ok) return fail("GitHub から最新の版を調べられませんでした (" + c.status + (c.status === 404 ? ": リポジトリの名前かトークンの権限を確かめてください" : "") + ")", 502);
+      const cj = await c.json();
+      const sha = String(cj?.sha ?? "");
+      if (!/^[0-9a-f]{40}$/.test(sha)) return fail("GitHub の答えがおかしいです", 502);
+      const date = String(cj?.commit?.committer?.date ?? "");
+      const message = String(cj?.commit?.message ?? "").split("\n")[0].slice(0, 200);
+      if (!body.download) return json({ ok: true, sha, date, message });
+      const z = await gh("/zipball/" + sha, { redirect: "manual" });
+      const url = z.headers.get("location") ?? "";
+      if (z.status < 300 || z.status >= 400 || !url.startsWith("https://")) return fail("GitHub から zip の URL を受け取れませんでした (" + z.status + ")", 502);
+      return json({ ok: true, sha, date, message, url });
+    }
     case "zekitMvp": {
       // ZeHud (ゲームサーバー) → MVP 音楽の曲の一覧
       if (!(await zekitOk(body.secret))) return fail("secret", 403);

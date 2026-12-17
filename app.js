@@ -111,7 +111,10 @@ function takeSteamReturn() {
   if (!q.get('openid.mode')) return Promise.resolve();
   const params = {};
   q.forEach((v, k) => { if (k.indexOf('openid.') === 0) params[k] = v; });
-  history.replaceState(null, '', location.pathname + '#/me');
+  // ZE アプリと連携する途中で Steam に行ったときは、連携の画面に戻る
+  let back = '#/me';
+  try { const al = sessionStorage.getItem('zg_applink'); if (al && /^#\/applink\/\d{4,5}\/[a-z0-9]{16,64}$/.test(al)) back = al; sessionStorage.removeItem('zg_applink'); } catch (e) { /* */ }
+  history.replaceState(null, '', location.pathname + back);
   if (params['openid.mode'] !== 'id_res') { toast('Steam ログインをやめました'); return Promise.resolve(); }
   loading(true);
   return fn('steamVerify', { params }).then((j) => { auth.token = j.token; lsSet('zg_token', j.token); toast('ログインしました'); })
@@ -1156,6 +1159,23 @@ function loadScriptOnce(src) {
   if (document.querySelector('script[data-src="' + src + '"]')) return Promise.resolve();
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src + '?v=' + Date.now().toString(36).slice(0, 5); s.dataset.src = src; s.onload = res; s.onerror = () => rej(new Error(src + ' を読み込めませんでした')); document.head.appendChild(s); });
 }
+// ================= ZE アプリと連携 (#/applink/<port>/<state>) =================
+// ZE アプリ (この PC の 127.0.0.1) に、ZE GUIDE のログインを渡す。管理人だけ (キットの更新に使う)
+function renderAppLink(arg) {
+  const el = $('pgPlayer');
+  const m = /^(\d{4,5})\/([a-z0-9]{16,64})$/.exec(arg || '');
+  const port = m ? Number(m[1]) : 0;
+  const head = '<div class="phead"><h1 class="disp">APP</h1><p class="phead-ja">ZE アプリと連携</p></div>';
+  if (!m || port < 1024 || port > 65535) { el.innerHTML = head + '<div class="empty-box"><b>連携の URL がおかしいです</b>ZE アプリの「ZE GUIDE にログイン」からやり直してください。</div>'; return; }
+  if (!auth.steamid) {
+    el.innerHTML = head + '<p class="hint" style="max-width:60ch;margin-bottom:20px">ZE アプリでキットを自動で更新するには、管理人の Steam アカウントでログインしてください。</p><button class="cta" type="button" id="alLogin"><i class="ti ti-brand-steam"></i>Steam でログイン</button>';
+    $('alLogin').onclick = () => { try { sessionStorage.setItem('zg_applink', '#/applink/' + arg); } catch (e) { /* */ } login(); };
+    return;
+  }
+  if (!auth.admin) { el.innerHTML = head + '<div class="empty-box"><b>管理人だけ連携できます</b>キットの更新は、ZE GUIDE の管理人のアカウントだけが受け取れます。</div>'; return; }
+  el.innerHTML = head + `<p class="hint" style="max-width:62ch;margin-bottom:20px">この PC の ZE アプリ (127.0.0.1:${port}) に、${esc(myName())} のログインを渡します。ZE アプリは、これでキットの新しい版を受け取れるようになります。心当たりがないときは押さないでください。</p><button class="cta" type="button" id="alGo"><i class="ti ti-link"></i>ZE アプリと連携する</button>`;
+  $('alGo').onclick = () => { location.href = 'http://127.0.0.1:' + port + '/link?state=' + encodeURIComponent(m[2]) + '&token=' + encodeURIComponent(auth.token); };
+}
 function renderMvpAdmin() {
   const el = $('pgPlayer');
   stopPreview();
@@ -1483,6 +1503,7 @@ function onRoute() {
   else if (a === 'me') { route.page = 'me'; show('pgPlayer'); renderPlayer(null, true, arg); }
   else if (a === 'player' && /^\d{17}$/.test(arg)) { route.page = 'player'; show('pgPlayer'); renderPlayer(arg, arg === auth.steamid); }
   else if (a === 'admin' && arg === 'mvp') { route.page = 'admin'; show('pgPlayer'); renderMvpAdmin(); }
+  else if (a === 'applink') { route.page = 'applink'; show('pgPlayer'); renderAppLink(arg); }
   else { route.page = 'browse'; show('pgBrowse'); renderBrowse(); }
   markNav();
   document.title = (route.page === 'admin' ? 'MVP の曲の管理' : route.page === 'me' && arg === 'titles' ? '称号' : route.page === 'me' && arg === 'season' ? 'シーズン' : ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧')) + ' - ZE GUIDE';
