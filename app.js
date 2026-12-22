@@ -1628,7 +1628,7 @@ function playSong(url, box, onEnd) {
 }
 const artHtml = (t) => { const u = safeUrl(t.image); return `<span class="art">${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : '<i class="ti ti-music"></i>'}</span>`; };
 // ゲームの結果画面と同じ帯
-const stripHtml = (t, who, map) => `<div class="ms"><div class="ms-top"><b>人間の勝ち</b><span>${esc(map || '')}</span></div>
+const stripHtml = (t, who, map) => `<div class="ms"><div class="ms-top"><b>人間勝利</b><span>${esc(map || '')}</span></div>
   <div class="ms-row"><div class="ms-p"><i>★ MVP</i><b>${esc(who)}</b></div>
   <div class="ms-s">${artHtml(t)}<div><i>MVP の曲</i><b>♪ ${esc(t.name)}</b><span>${esc(t.artist || '')}</span><span>${esc(t.work || '')}</span></div></div></div></div>`;
 // 曲を選んで鳴らす箱。o = { who, map, start, autoplay, act(t) → ボタンの HTML, tag(t) → ジャケットの下の文字 }
