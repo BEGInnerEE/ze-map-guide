@@ -137,6 +137,7 @@ function myName() { return (auth.player && auth.player.name) || 'Steam ユーザ
 function renderAuth() {
   const on = !!auth.steamid;
   $('loginBtn').classList.toggle('hidden', on);
+  $('mvpAdmBtn').classList.toggle('hidden', !auth.admin);
   $('meBtn').classList.toggle('hidden', !on);
   $('adminBtn').classList.toggle('hidden', !auth.admin);
   if (on) {
@@ -303,7 +304,7 @@ function loadSongs() {
   if (!songsP) songsP = Promise.all([one1('site_kv?select=data&key=eq.mvp'), one1('site_kv?select=data&key=eq.mvp_site')]).then(([c, x]) => (songs = mergeMvpCatalog(c && c.data, x && x.data)));
   return songsP;
 }
-const songRow = (t) => { const u = safeUrl(t.preview || ''); return `<div class="trk"><button type="button" class="trk-play ${t.image ? 'has-art' : ''}" ${t.image ? `style="--art:url('${safeUrl(t.image)}')"` : ''} data-play="${esc(t.id)}" data-url="${esc(u)}" ${u ? '' : 'disabled'} aria-label="${esc(t.name)} を試聴"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-pause-filled"></i></button><div class="trk-t"><b>${esc(t.name)}</b><span>${esc(t.artist || '')}</span></div><span class="trk-price">${t.price > 0 ? Number(t.price).toLocaleString() + ' pt' : '無料'}</span></div>`; };
+const priceHtml = (t) => `<span class="sg-pr">${t.price > 0 ? Number(t.price).toLocaleString() + '<small>pt</small>' : '無料'}</span>`;
 const reHome = () => { if (route.page === 'home') renderHome(); };
 function loadServer() { return one1('site_kv?select=data&key=eq.server').then((r) => { liveSrv = r && r.data; reHome(); }); }
 function loadHomeData() {
@@ -321,7 +322,7 @@ function seasonNow() {
   return { name: y + ' シーズン' + (n + 1), left: Date.UTC(y, n * 2 + 2, 1) - 324e5 - Date.now() };
 }
 // 背景: マップの画像を敷く。小さい画像はぼやけて汚いので、横 700 以上のときだけ使う
-let bgOf = '';
+let bgOf = '', lbLast = '', lbName = '';
 function setLobbyBg(m) {
   const key = m ? m.id : '';
   if (bgOf === key) return; bgOf = key;
@@ -347,20 +348,24 @@ function renderHome() {
   const addr = /^[\w.-]+:\d{2,5}$/.test(CFG.serverAddress || '') ? CFG.serverAddress : '';
   const main = on && addr ? `<a class="go" href="steam://connect/${addr}"><i class="ti ti-player-play-filled" aria-hidden="true"></i>サーバーに入る</a>`
     : auth.steamid ? '<a class="go" href="#/me">マイページを開く</a>' : '<button class="go" type="button" data-login="1"><i class="ti ti-brand-steam" aria-hidden="true"></i>Steam でログイン</button>';
-  $('lbMain').innerHTML = `<p class="live ${on ? 'on' : ''}"><i></i>${!sv ? 'CS2 Zombie Escape のサーバー' : on ? `開いています　${sv.players | 0} 人` : 'いまは閉まっています'}</p>
+  // 同じ中身なら書き直さない (演出が何度も出ないように)
+  const mainH = `<p class="live ${on ? 'on' : ''}"><i></i>${!sv ? 'CS2 Zombie Escape のサーバー' : on ? `開いています　${sv.players | 0} 人` : 'いまは閉まっています'}</p>
     <h1 class="${ttl.length > 22 ? 'xs' : ttl.length > 12 ? 's' : ''}">${esc(ttl)}</h1>
     ${mapName ? `<p class="lb-sub">${on ? 'いま遊んでいるマップ' : '最後に遊んだマップ'}　${esc(mapName)}${d ? `　<b style="color:${d.c}">${esc(d.l)}</b>` : ''}</p>` : ''}
     <div class="lb-go">${main}${m ? `<a class="go2" href="#/map/${encodeURIComponent(m.id)}">このマップの攻略を見る</a>` : ''}</div>`;
+  if (mainH !== lbLast) { const nm = lbName !== ttl; lbLast = mainH; lbName = ttl; $('lbMain').innerHTML = mainH; if (nm) { const lb = document.querySelector('.lobby'); lb.classList.remove('go-in'); void lb.offsetWidth; lb.classList.add('go-in'); } }
   const pn = (t, href, more, body) => `<section class="pn"><h2>${t}${more ? `<a href="${href}">${more}</a>` : ''}</h2>${body}</section>`;
   const se = seasonNow(), ps = myProf && myProf.pass, me = ps && ps.season && ps.season.end > Date.now() ? ps.season : null;
+  // 次の大きなごほうび (10 ランクごと)
+  const bigT = me ? (Math.floor((me.tier | 0) / 10) + 1) * 10 : 0, bigR = me && Array.isArray(me.rewards) && me.rewards[bigT - 1] ? [bigT, me.rewards[bigT - 1]] : null;
   let r = pn(`${se.name}<small>残り ${spanJa(se.left, true)}</small>`, '', '', me
-    ? `<a class="tier" href="#/me/season"><span>ランク</span><b>${me.tier | 0}</b><span>/ ${me.tiers | 0}</span></a><div class="pbar"><span style="width:${me.need ? Math.min(100, Math.floor((me.cur | 0) * 100 / me.need)) : 100}%"></span></div>`
+    ? `<a class="tier" href="#/me/season"><span>ランク</span><b>${me.tier | 0}</b><span>/ ${me.tiers | 0}</span></a><div class="pbar"><span style="width:${me.need ? Math.min(100, Math.floor((me.cur | 0) * 100 / me.need)) : 100}%"></span></div>${bigR ? `<p class="nx"><i class="ti ti-gift" aria-hidden="true"></i><span>ランク ${bigR[0]} で <b>${esc(bigR[1])}</b></span></p>` : ''}`
     : `<p class="pn-t">${auth.steamid ? 'サーバーで遊ぶと、ここに自分のランクが出ます。' : 'ログインすると、自分のランクとごほうびが出ます。'}</p>`);
   const dl = ps && ps.dailyEnd > Date.now() && Array.isArray(ps.daily) ? ps.daily : null;
   if (dl) r += pn('今日のお題', '#/me/season', 'すべて', `<ul class="qs">${dl.map((q) => `<li class="${q.done ? 'done' : ''}">${esc(q.n)}<b>${q.done ? '達成' : Math.floor(Math.min(1, (q.p || 0) / Math.max(1, q.g)) * 100) + '%'}</b></li>`).join('')}</ul>`);
   const top = (players || []).map((p) => Object.assign({ p }, rw(p, 'all'))).filter((x) => x.r >= RANK_MIN).sort((a, b) => pct(b.w, b.r) - pct(a.w, a.r) || b.w - a.w).slice(0, 5);
   if (top.length) r += pn('勝率ランキング', '#/ranking', 'すべて', '<ol class="rk">' + top.map((x, i) => `<li><a href="#/player/${esc(x.p.steamid)}"><i>${i + 1}</i>${avatarHtml(x.p)}<span class="nm">${esc(x.p.name || x.p.steamid)}</span><b>${pct(x.w, x.r)}%</b></a></li>`).join('') + '</ol>');
-  if (songs.length) r += pn('MVP の曲', '#/me/shop', 'ショップ', `<div class="trks">${songs.slice(-(dl ? 2 : 3)).reverse().map(songRow).join('')}</div>`);
+  if (songs.length) r += pn('MVP の曲', '#/me/shop', 'ショップ', `<div class="lj">${songs.slice(-3).reverse().map((t) => `<button type="button" class="jk" data-lob="${esc(t.id)}" aria-label="${esc(t.name)} を MVP の画面で試す">${artHtml(t)}<b>${esc(t.name)}</b></button>`).join('')}</div>`);
   if (!mvpAudio) $('lbSide').innerHTML = r;   // 試聴の間は書き直さない (再生中の表示が消えるため)
 
   const sec = (t, href, more, body) => `<section class="hsec"><div class="hsec-h"><h2>${t}</h2>${href ? `<a href="${href}">${more}</a>` : ''}</div>${body}</section>`;
@@ -1216,7 +1221,7 @@ const GUN_NAMES = { ak47: 'AK-47', m4a1: 'M4A4', m4a1_silencer: 'M4A1-S', famas:
 const gunName = (k) => GUN_NAMES[ss(k).replace(/^weapon_/, '')] || ss(k).replace(/^weapon_/, '').toUpperCase();
 const RAR_COLORS = ['', '#8fb3e6', '#b78cf0', '#f0a24a', '#f0d24a'];
 let mvpAudio = null;
-function stopPreview() { if (mvpAudio) { mvpAudio.pause(); mvpAudio = null; } document.querySelectorAll('.trk.playing').forEach((x) => x.classList.remove('playing')); }
+function stopPreview() { if (mvpAudio) { mvpAudio.pause(); mvpAudio = null; } document.querySelectorAll('.playing').forEach((x) => { x.classList.remove('playing'); x.style.removeProperty('--lv'); }); const o = $('lbMvp'); if (o) o.remove(); }
 function ymdhm(sec) { const d = new Date(sec * 1000); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
 // ───── シーズンパス・デイリー / ウィークリー・シーズンクエスト・ログイン (ゲームサーバーの ZeHud 0.99.76 から届く) ─────
 function spanJa(ms, ceilDays) {
@@ -1307,7 +1312,7 @@ function renderAppLink(arg) {
 function renderMvpAdmin() {
   const el = $('pgPlayer');
   stopPreview();
-  if (!auth.admin) { el.innerHTML = '<div class="empty-box" style="margin-top:32px"><b>ページが見つかりません</b><a href="#/">マップ一覧へ</a></div>'; return; }
+  if (!auth.admin) { el.innerHTML = '<div class="empty-box" style="margin-top:32px"><b>ページが見つかりません</b><a href="#/">ロビーへ</a></div>'; return; }
   el.innerHTML = '<p class="hint" style="padding:44px 0">読み込み中</p>';
   loadScriptOnce('mvp-audio.js').then(() => loadScriptOnce('mvp-admin.js')).then(() => window.MvpAdmin.render(el))
     .catch((e) => { el.innerHTML = `<div class="empty-box" style="margin-top:32px"><b>読み込めませんでした</b>${esc(e.message)}</div>`; });
@@ -1341,8 +1346,8 @@ function renderPlayer(sid, isMe, sub) {
     $('loginBtn2').onclick = login;
     if (sub === 'shop') loadSongs().then((l) => {
       if (!$('outShop') || !l.length) return;
-      $('outShop').innerHTML = `<h2 class="subh" style="margin-top:44px">MVP の曲</h2><div class="trks">${l.map((x) => songRow(x)).join('')}</div>`;
-      $('outShop').onclick = (e) => { const pl = e.target.closest('[data-play]'); if (pl) playPreview(pl); };
+      $('outShop').innerHTML = '<h2 class="subh" style="margin-top:44px">MVP の曲</h2><div id="songs"></div>';
+      songBox($('songs'), l.slice().reverse(), { who: 'あなたの名前', map: liveSrv && liveSrv.map, act: (x) => priceHtml(x), tag: (x) => `<span class="jk-p">${x.price > 0 ? Number(x.price).toLocaleString() + ' pt' : '無料'}</span>` });
     });
     return;
   }
@@ -1478,17 +1483,35 @@ function renderPlayer(sid, isMe, sub) {
     const curZ = skinNew ? (pref.sel_zombie || '') : ((inv && inv.z) || '');
     const srvAt = srv && srv.data && Date.parse(srv.data.at || ''), alive = !!srvAt && Date.now() - srvAt < 150000;
     const credits = Number((p && p.credits) || 0);
-    const trkRow = (t, mode) => {
-      const on = curMvp === t.id, url = safeUrl(previews[t.id] || t.preview || '');
-      const right = mode === 'shop'
-        ? `<span class="trk-price">${Number(t.price || 0).toLocaleString()} pt</span>${isMe ? `<button type="button" class="btn sm buy" data-buy="mvp" data-id="${esc(t.id)}" ${alive && credits >= t.price ? '' : 'disabled'}>${credits >= t.price ? '買う' : 'ポイント不足'}</button>` : ''}`
-        : on ? '<span class="trk-on">使用中</span>' : isMe ? `<button type="button" class="btn sm" data-pick="${esc(t.id)}">この曲にする</button>` : '<span class="trk-own">所持</span>';
-      return `<div class="trk ${on && mode !== 'shop' ? 'on' : ''}" data-tid="${esc(t.id)}">
-        <button type="button" class="trk-play ${t.image ? 'has-art' : ''}" ${t.image ? `style="--art:url('${safeUrl(t.image)}')"` : ''} data-play="${esc(t.id)}" data-url="${esc(url)}" ${url ? '' : 'disabled'} aria-label="${esc(t.name)} を試聴"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-pause-filled"></i></button>
-        <div class="trk-t"><b>${esc(t.name)}</b><span>${esc(t.artist || '')}${url ? '' : (t.artist ? '　' : '') + '試聴なし'}</span>${t.work ? `<span class="trk-w">${esc(t.work)}</span>` : ''}</div>
-        <div class="trk-s">${right}</div>
-        ${isMe && auth.admin ? `<label class="trk-adm" title="試聴の音を上げる (管理人)"><i class="ti ti-upload"></i><input type="file" accept="audio/*" hidden data-prevup="${esc(t.id)}"></label>` : ''}
-      </div>`;
+    tracks.forEach((t) => { t.preview = previews[t.id] || t.preview; });
+    const mapNow = srv && srv.data && srv.data.map;
+    const songUp = (t) => (auth.admin ? `<label class="trk-adm" title="試聴の音を上げる (管理人)"><i class="ti ti-upload"></i><input type="file" accept="audio/*" hidden data-prevup="${esc(t.id)}"></label>` : '');
+    const songAct = (t) => songUp(t) + songAct0(t);
+    const songAct0 = (t) => {
+      if (curMvp === t.id) return '<span class="sg-on"><i class="ti ti-check"></i>使用中</span>' + '<button type="button" class="sg-off" data-pick="">外す</button>';
+      if (owned.has(t.id)) return `<button type="button" class="btn acc" data-pick="${esc(t.id)}">この曲にする</button>`;
+      const short = (t.price || 0) - credits;
+      return priceHtml(t) + (short > 0 ? `<span class="sg-sh">あと ${short.toLocaleString()} pt</span>` : `<button type="button" class="btn acc" data-buysong="${esc(t.id)}" ${alive ? '' : 'disabled'}>${alive ? '買う' : 'サーバー停止中'}</button>`);
+    };
+    const songTag = (t) => (curMvp === t.id ? '<span class="jk-p u">使用中</span>' : owned.has(t.id) ? '<span class="jk-p">持っている</span>' : `<span class="jk-p">${Number(t.price || 0).toLocaleString()} pt</span>`);
+    // 曲の箱を出して、「この曲にする」「買う」をつなぐ
+    const bindSongs = (list, opt) => {
+      songBox($('songs'), list, Object.assign({ who: name, map: mapNow, act: songAct, tag: songTag }, opt));
+      if ($('songs')) $('songs').addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0], id = e.target.dataset.prevup; if (!f || !id) return;
+        if (f.size > 10 * 1048576) { toast('試聴の音は 10MB までです'); return; }
+        toast('試聴の音をアップロード中'); loading(true);
+        uploadMedia(f).then((url) => fn('mvpPreview', { id, url })).then(() => { toast('試聴の音を登録しました'); renderPlayer(sid, true, subPage); })
+          .catch((er) => toast('試聴の音を登録できませんでした: ' + er.message)).finally(() => loading(false));
+      });
+      if ($('songs')) $('songs').addEventListener('click', (e) => {
+        const pk = e.target.closest('[data-pick]'), by = e.target.closest('[data-buysong]');
+        if (by) { buyItem('mvp', tracks.find((t) => t.id === by.dataset.buysong), sid, credits); return; }
+        if (!pk) return;
+        loading(true);
+        fn('setMvp', { id: pk.dataset.pick }).then(() => { toast(pk.dataset.pick ? 'MVP の曲を変えました。次にサーバーへ入ったときから流れます' : 'MVP の曲を外しました'); renderPlayer(sid, true, subPage); })
+          .catch((er) => toast('MVP の曲を変えられませんでした: ' + er.message)).finally(() => loading(false));
+      });
     };
     const skinBtn = (side, x, on) => isMe
       ? `<button type="button" class="inv-i ${on ? 'on' : ''}" data-side="${side}" data-skin="${esc(x.id)}"><b>${esc(x.name)}</b><span>${on ? '使用中' : '使う'}</span></button>`
@@ -1503,23 +1526,18 @@ function renderPlayer(sid, isMe, sub) {
       h += `<div class="inv-g"><div class="ld-k">スキン</div><dl class="ld-dl"><div><dt>人間</dt><dd>${esc(pf.skins.human || '標準')}</dd></div><div><dt>ゾンビ</dt><dd>${esc(pf.skins.zombie || 'おまかせ')}</dd></div></dl></div>`;
     }
     const ownTr = tracks.filter((t) => owned.has(t.id));
-    h += `<div class="inv-g inv-wide"><div class="ld-k">MVP の曲 <span class="inv-n">ラウンド MVP になったとき、選んだ曲がサーバー全員に流れます</span>${isMe && auth.admin ? '<a class="inv-adm" href="#/admin/mvp"><i class="ti ti-settings"></i>曲の管理 (管理人)</a>' : ''}</div>${ownTr.length ? `<div class="trks" id="trks">${ownTr.map((t) => trkRow(t, 'inv')).join('')}${isMe && curMvp ? '<button type="button" class="trk-none" data-pick="">MVP の曲を外す</button>' : ''}</div>` : '<p class="hint">まだありません。ショップで買えます。</p>'}</div>`;
+    h += `<div class="inv-g inv-wide"><div class="ld-k">MVP の曲 <span class="inv-n">ラウンド MVP になったとき、選んだ曲がサーバー全員に流れます</span>${isMe && auth.admin ? '<a class="inv-adm" href="#/admin/mvp"><i class="ti ti-settings"></i>曲の管理 (管理人)</a>' : ''}</div>${ownTr.length ? '<div id="songs"></div>' : '<p class="hint">まだありません。<a class="tl" href="#/me/shop">ショップ</a>で買えます。</p>'}</div>`;
     h += '</div>';
     }
     if (subPage === 'shop') {
-      const shopH = hCat.filter((x) => !ownH.has(x.id)), shopT = tracks.filter((t) => !owned.has(t.id));
-      h += shead('SHOP', 'ショップ', 'ZE ポイントで買えます。買った物はインベントリに入り、ずっと使えます。');
-      h += `<div class="shop-st ${alive ? 'ok' : 'ng'}"><i class="ti ${alive ? 'ti-circle-check' : 'ti-plug-connected-x'}"></i>${alive ? 'ゲームサーバーが動いています。買うと 1 分以内に反映されます。' : 'いまゲームサーバーが止まっているため、買えません (ポイントはサーバーが持っているため)。'}</div>`;
-      if (!shopH.length && !shopT.length) h += '<div class="empty-box">売っている物は全部持っています。</div>';
-      else {
-        h += '<div class="shop" id="shopBox">';
-        if (shopH.length) h += `<div class="ld-k">人間のスキン</div><div class="shop-g">${shopH.map((x) => `<div class="shop-i"><b>${esc(x.name)}</b><span class="trk-price">${Number(x.price || 0).toLocaleString()} pt</span><button type="button" class="btn sm buy" data-buy="skin" data-id="${esc(x.id)}" ${alive && credits >= x.price ? '' : 'disabled'}>${credits >= x.price ? '買う' : 'ポイント不足'}</button></div>`).join('')}</div>`;
-        if (shopT.length) h += `<div class="ld-k" style="margin-top:20px">MVP の曲</div><div class="trks">${shopT.map((t) => trkRow(t, 'shop')).join('')}</div>`;
-        h += '</div>';
-      }
+      const shopH = hCat.filter((x) => !ownH.has(x.id)), notYet = tracks.filter((t) => !owned.has(t.id)).reverse(), got = justGot; justGot = '';
+      if (!alive) h += '<div class="shop-st ng"><i class="ti ti-plug-connected-x"></i>いまゲームサーバーが止まっているため、買えません。試聴はできます。</div>';
+      if (tracks.length) h += `<h2 class="shead">${got ? '<span class="ja">手に入れました！</span>' : '<span class="ja">MVP の曲</span>'}<span class="sub">${got ? '「この曲にする」を押すと、次に MVP を取ったときに流れます。' : 'ラウンドで MVP を取ると、選んだ曲がサーバーの全員に流れます。ジャケットを押すと、そのときの画面で試せます。'}</span></h2><div id="songs" class="${got ? 'got' : ''}"></div>`;
+      if (shopH.length) h += shead('', '人間のスキン') + `<div class="shop-g">${shopH.map((x) => `<div class="shop-i"><b>${esc(x.name)}</b><span class="trk-price">${Number(x.price || 0).toLocaleString()} pt</span><button type="button" class="btn sm buy" data-buy="${esc(x.id)}" ${alive && credits >= x.price ? '' : 'disabled'}>${credits >= x.price ? '買う' : 'あと ' + (x.price - credits).toLocaleString() + ' pt'}</button></div>`).join('')}</div>`;
+      if (!tracks.length && !shopH.length) h += '<div class="empty-box">いま売っている物はありません。</div>';
       el.innerHTML = h; bindPlayerHead(sid, shareUrl);
-      el.querySelectorAll('button.buy[data-buy]').forEach((b) => { b.onclick = () => buyItem(b.dataset.buy, b.dataset.id, sid); });
-      if ($('shopBox')) $('shopBox').addEventListener('click', (e) => { const pl = e.target.closest('[data-play]'); if (pl) playPreview(pl); });
+      bindSongs(notYet.concat(tracks.filter((t) => owned.has(t.id))), { start: got, autoplay: !!got });
+      el.querySelectorAll('button.buy[data-buy]').forEach((b) => { b.onclick = () => buyItem('skin', shopH.find((x) => x.id === b.dataset.buy), sid, credits); });
       return;
     }
     // 装備
@@ -1554,49 +1572,96 @@ function renderPlayer(sid, isMe, sub) {
       fn('setSkin', { side: b.dataset.side, id: b.dataset.skin }).then(() => { toast('スキンを変えました。ゲームには 1 分以内に反映されます'); renderPlayer(sid, true); })
         .catch((er) => toast('スキンを変えられませんでした: ' + er.message)).finally(() => loading(false));
     });
-    if (isMe) el.querySelectorAll('button.buy[data-buy]').forEach((b) => { b.onclick = () => buyItem(b.dataset.buy, b.dataset.id, sid); });
-    if ($('shopBox')) $('shopBox').addEventListener('click', (e) => { const pl = e.target.closest('[data-play]'); if (pl) playPreview(pl); });
-    const tk = $('trks');
-    if (tk) {
-      tk.onclick = (e) => {
-        const pl = e.target.closest('[data-play]');
-        if (pl) { playPreview(pl); return; }
-        const pk = e.target.closest('[data-pick]');
-        if (pk && isMe) {
-          loading(true);
-          fn('setMvp', { id: pk.dataset.pick }).then(() => { toast(pk.dataset.pick ? 'MVP の曲を変えました。次にサーバーへ入ったときから流れます' : 'MVP の曲を外しました'); renderPlayer(sid, true); })
-            .catch((er) => toast('MVP の曲を変えられませんでした: ' + er.message)).finally(() => loading(false));
-        }
-      };
-      tk.onchange = (e) => {
-        const f = e.target.files && e.target.files[0], id = e.target.dataset.prevup; if (!f || !id) return;
-        if (f.size > 10 * 1048576) { toast('試聴の音は 10MB までです'); return; }
-        toast('試聴の音をアップロード中'); loading(true);
-        uploadMedia(f).then((url) => fn('mvpPreview', { id, url })).then(() => { toast('試聴の音を登録しました'); renderPlayer(sid, true); })
-          .catch((er) => toast('試聴の音を登録できませんでした: ' + er.message)).finally(() => loading(false));
-      };
-    }
+    if (isMe) bindSongs(tracks.filter((t) => owned.has(t.id)), { start: curMvp });
   });
 }
-function playPreview(pl) {
-  const row = pl.closest('.trk'), was = row.classList.contains('playing');
+// ───── MVP の曲: ゲームのラウンドの終わりに出る画面を、そのまま小さく再現して鳴らす ─────
+const WAVE_N = 64, peakCache = {};
+// 曲の波形 (音の大きさ)。読めないときは null = まっすぐな線だけ
+function peaksOf(url) {
+  if (!peakCache[url]) {
+    peakCache[url] = fetch(url).then((r) => { if (!r.ok) throw 0; return r.arrayBuffer(); })
+      .then((b) => new Promise((ok, ng) => { const C = window.OfflineAudioContext || window.webkitOfflineAudioContext; const p = new C(1, 1, 44100).decodeAudioData(b, ok, ng); if (p && p.catch) p.catch(ng); }))
+      .then((buf) => {
+        const d = buf.getChannelData(0), st = Math.floor(d.length / WAVE_N) || 1, out = [];
+        for (let i = 0; i < WAVE_N; i++) { let v = 0, n = 0; for (let k = i * st; k < (i + 1) * st && k < d.length; k += 16) { v += d[k] * d[k]; n++; } out.push(Math.sqrt(v / Math.max(1, n))); }
+        const mx = Math.max(0.0001, ...out); return out.map((v) => Math.pow(v / mx, 2.2));
+      }).catch(() => null);
+  }
+  return peakCache[url];
+}
+const waveHtml = () => '<span class="wv" aria-hidden="true">' + '<i></i>'.repeat(WAVE_N) + '</span>';
+function setWave(box, pk) { box.querySelectorAll('.wv i').forEach((x, i) => { x.style.setProperty('--h', pk ? Math.max(0.06, pk[i]).toFixed(3) : 0.08); }); }
+// url の曲を鳴らす。box = 波形と、鳴っている印 (.playing) を付ける所
+function playSong(url, box, onEnd) {
   stopPreview();
-  if (was || !pl.dataset.url) return;
-  mvpAudio = new Audio(pl.dataset.url); mvpAudio.volume = 0.7;
-  mvpAudio.onended = stopPreview; mvpAudio.onerror = () => { stopPreview(); toast('試聴の音を再生できませんでした'); };
-  mvpAudio.play().then(() => row.classList.add('playing')).catch(() => { stopPreview(); toast('試聴の音を再生できませんでした'); });
+  if (!url) return;
+  const a = mvpAudio = new Audio(url); a.volume = 0.7;
+  let pk = null; peaksOf(url).then((x) => { pk = x; if (mvpAudio === a) setWave(box, x); });
+  const bad = () => { if (mvpAudio !== a) return; stopPreview(); toast('試聴の音を再生できませんでした'); };
+  const bars = box.querySelectorAll('.wv i');
+  const tick = () => {
+    if (mvpAudio !== a) { bars.forEach((x) => x.classList.remove('p')); return; }
+    const at = a.duration > 0 ? a.currentTime / a.duration * WAVE_N : 0;
+    bars.forEach((x, i) => x.classList.toggle('p', i < at));
+    box.style.setProperty('--lv', pk ? pk[Math.min(WAVE_N - 1, at | 0)].toFixed(2) : 0.4);
+    requestAnimationFrame(tick);
+  };
+  a.onended = () => { if (mvpAudio === a) { stopPreview(); if (onEnd) onEnd(); } }; a.onerror = bad;
+  a.play().then(() => { if (mvpAudio !== a) return; void box.offsetWidth; box.classList.add('playing'); tick(); }).catch(bad);
+}
+const artHtml = (t) => { const u = safeUrl(t.image); return `<span class="art">${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : '<i class="ti ti-music"></i>'}</span>`; };
+// ゲームの結果画面と同じ帯
+const stripHtml = (t, who, map) => `<div class="ms"><div class="ms-top"><b>人間の勝ち</b><span>${esc(map || '')}</span></div>
+  <div class="ms-row"><div class="ms-p"><i>★ MVP</i><b>${esc(who)}</b></div>
+  <div class="ms-s">${artHtml(t)}<div><i>MVP の曲</i><b>♪ ${esc(t.name)}</b><span>${esc(t.artist || '')}</span><span>${esc(t.work || '')}</span></div></div></div></div>`;
+// 曲を選んで鳴らす箱。o = { who, map, start, autoplay, act(t) → ボタンの HTML, tag(t) → ジャケットの下の文字 }
+function songBox(el, list, o) {
+  if (!el || !list.length) return;
+  let cur = list.find((t) => t.id === o.start) || list[0];
+  el.innerHTML = `<div class="sg"><div class="sg-st"></div><div class="sg-gr" role="list">${list.map((t) => `<button type="button" class="jk" role="listitem" data-song="${esc(t.id)}">${artHtml(t)}<b>${esc(t.name)}</b><span class="jk-a">${esc(t.artist || '')}</span>${o.tag(t)}</button>`).join('')}</div></div>`;
+  const box = el.firstElementChild, st = box.firstElementChild, urlOf = (t) => safeUrl(t.preview || '');
+  const show = () => {
+    const u = safeUrl(cur.image), has = !!urlOf(cur);
+    st.innerHTML = `<div class="sg-bg" ${u ? `style="background-image:url('${u}')"` : ''}></div>${stripHtml(cur, o.who, o.map)}
+      <div class="sg-ct"><button type="button" class="sg-pl" ${has ? '' : 'disabled'} aria-label="${esc(cur.name)} を鳴らす、止める"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-stop-filled"></i></button>${has ? waveHtml() : '<span class="wv-no">試聴の音はまだありません</span>'}<div class="sg-ac">${o.act(cur)}</div></div>`;
+    box.querySelectorAll('.jk').forEach((b) => { const on = b.dataset.song === cur.id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    setWave(box, null); if (has) peaksOf(urlOf(cur)).then((pk) => { if (!mvpAudio) setWave(box, pk); });
+  };
+  const go = () => playSong(urlOf(cur), box);
+  show(); if (o.autoplay) go();
+  box.onclick = (e) => {
+    const j = e.target.closest('.jk');
+    if (j) { const same = j.dataset.song === cur.id, was = box.classList.contains('playing'); if (same && was) { stopPreview(); return; } cur = list.find((t) => t.id === j.dataset.song); stopPreview(); show(); go(); if (st.getBoundingClientRect().top < 0) st.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (e.target.closest('.sg-pl')) { if (box.classList.contains('playing')) stopPreview(); else go(); }
+  };
 }
 // ショップで買う: 予約して、ゲームサーバーが反映するのを待つ (3 秒ごとに見る・最大 90 秒)
-function buyItem(kind, id, sid) {
-  if (!confirm('ZE ポイントで買いますか？ (買った物は返品できません)')) return;
+let justGot = '';
+function askBuy(it, credits) {
+  return new Promise((ok) => {
+    const m = document.createElement('div'); m.className = 'modal open'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', '購入の確認');
+    m.innerHTML = `<div class="mbox buybox">${it.image ? artHtml(it) : ''}<h2>「${esc(it.name)}」を買いますか？</h2>
+      <dl><div><dt>いまのポイント</dt><dd>${credits.toLocaleString()}</dd></div><div><dt>値段</dt><dd>-${Number(it.price || 0).toLocaleString()}</dd></div><div class="t"><dt>買ったあと</dt><dd>${(credits - (it.price || 0)).toLocaleString()} pt</dd></div></dl>
+      <p class="hint">買った物は返品できません。</p><div class="buybtn"><button type="button" class="btn" data-n>やめる</button><button type="button" class="btn acc" data-y>買う</button></div></div>`;
+    const end = (v) => { document.removeEventListener('keydown', key, true); m.remove(); ok(v); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); end(false); } };
+    m.onclick = (e) => { if (e.target === m || e.target.closest('[data-n]')) end(false); else if (e.target.closest('[data-y]')) end(true); };
+    document.addEventListener('keydown', key, true); document.body.appendChild(m); m.querySelector('[data-y]').focus();
+  });
+}
+async function buyItem(kind, it, sid, credits) {
+  const id = it.id;
+  stopPreview();
+  if (!(await askBuy(it, credits))) return;
   loading(true);
   fn('buy', { kind, id }).then((r) => {
     toast(`「${r.name}」を買う予約をしました。ゲームサーバーの反映を待っています`);
     let n = 0;
     const tick = () => fn('purchases', {}).then((x) => {
       const it = (x.purchases || []).find((q) => q.id === r.id);
-      if (it && it.status === 'done') { loading(false); toast(it.msg || '買いました。インベントリに入りました'); renderPlayer(sid, true, 'shop'); return; }
-      if (it && it.status === 'failed') { loading(false); toast('買えませんでした: ' + (it.msg || '')); renderPlayer(sid, true); return; }
+      if (it && it.status === 'done') { loading(false); toast(it.msg || '買いました。インベントリに入りました'); if (kind === 'mvp') justGot = id; if (route.page === 'me') renderPlayer(sid, true, 'shop'); return; }
+      if (it && it.status === 'failed') { loading(false); toast('買えませんでした: ' + (it.msg || '')); if (route.page === 'me') renderPlayer(sid, true, 'shop'); return; }
       if (++n >= 30) { loading(false); toast('まだ反映されていません。少したってからマイページを開き直してください'); return; }
       setTimeout(tick, 3000);
     }).catch(() => { if (++n >= 30) { loading(false); return; } setTimeout(tick, 3000); });
@@ -1663,7 +1728,15 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault(); (route.page === 'browse' ? $('qh') : $('q')).focus();
 });
 $('lbMain').onclick = (e) => { if (e.target.closest('[data-login]')) login(); };
-$('lbSide').onclick = (e) => { const pl = e.target.closest('[data-play]'); if (pl) playPreview(pl); };
+$('lbSide').onclick = (e) => {
+  const b = e.target.closest('[data-lob]'); if (!b) return;
+  const was = b.classList.contains('playing'); stopPreview(); if (was) return;
+  const t = songs.find((x) => x.id === b.dataset.lob); if (!t || !t.preview) { toast('試聴の音はまだありません'); return; }
+  // ロビーの上に、ゲームと同じ MVP の帯を出して鳴らす
+  playSong(safeUrl(t.preview), b, null);
+  const o = document.createElement('div'); o.id = 'lbMvp'; o.className = 'lb-mvp'; o.innerHTML = stripHtml(t, auth.steamid ? myName() : 'あなたの名前', liveSrv && liveSrv.map); o.onclick = stopPreview;
+  document.querySelector('.lobby').appendChild(o);
+};
 $('homeBody').onclick = (e) => {
   const f = e.target.closest('[data-fav]');
   if (f) { e.preventDefault(); toggleFav(f.dataset.fav); renderHome(); return; }
