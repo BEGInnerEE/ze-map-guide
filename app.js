@@ -1,4 +1,4 @@
-/* ZE GUIDE — app.js */
+/* COCO'S SERVER サイト (旧 ZE GUIDE) */
 'use strict';
 
 // ================= 設定 / 共通 =================
@@ -150,7 +150,7 @@ function renderAuth() {
 let maps = [], proposals = [];
 const st = {
   q: '', diffs: new Set(lsGet('zg_fdiff', [])), cats: new Set(lsGet('zg_fcat', [])),
-  sort: lsGet('zg_sort', 'new'), favOnly: false, favs: lsGet('ze_favs', [])
+  sort: lsGet('zg_sort2', 'guide'), favOnly: false, favs: lsGet('ze_favs', [])
 };
 
 function normMap(r) {
@@ -192,7 +192,24 @@ function getFull(id) {
     return m;
   }).finally(() => loading(false));
 }
-const pubMaps = () => maps.filter((m) => m.status !== 'pending');
+// 中身が無く、名前も ze_ / zm_ で始まらない登録 (「ze6」など) は一覧に出さない。管理人にだけ見せる
+const guideScore = (m) => m.nStages * 3 + m.nItems + m.nTips * 3 + m.nBgms + (m.desc ? 5 : 0);
+const hasGuide = (m) => m.nItems > 0 || m.nTips > 0 || m.nStages > 1 || !!m.desc;
+const isStub = (m) => !/^z[em]_/i.test(m.name) && !hasGuide(m);
+const pubMaps = () => maps.filter((m) => m.status !== 'pending' && (auth.admin || !isStub(m)));
+// 画像: 登録された画像 → 無ければワークショップの画像 (サーバー側で Steam から調べる)
+let wsImg = lsGet('zg_wsimg', {});
+const wsIdOf = (m) => (/^\d{6,12}$/.test(ss(m.workshopId)) ? ss(m.workshopId) : (window.ZG_WS || {})[ss(m.name).toLowerCase()] || '');
+const mapImg = (m) => (m.thumbs || []).map(safeUrl).find(Boolean) || safeUrl(m.imageUrl) || safeUrl(wsImg[wsIdOf(m)]);
+function loadWsImages() {
+  const ids = Array.from(new Set(pubMaps().filter((m) => !mapImg(m)).map(wsIdOf).filter(Boolean))).slice(0, 100);
+  if (!ids.length) return;
+  fn('wsimg', { ids }).then((j) => {
+    const g = (j && j.images) || {}; if (!Object.keys(g).length) return;
+    wsImg = Object.assign({}, wsImg, g); lsSet('zg_wsimg', wsImg);
+    if (route.page === 'home') renderHome(); else if (route.page === 'browse') renderBrowse();
+  }).catch(() => {});
+}
 const findMap = (id) => maps.find((m) => m.id === id) || proposals.find((m) => m.id === id) || null;
 const isFav = (id) => st.favs.indexOf(id) >= 0;
 function toggleFav(id) {
@@ -200,22 +217,23 @@ function toggleFav(id) {
   lsSet('ze_favs', st.favs);
 }
 
-// ================= 絞り込み (左) =================
+// ================= 絞り込み =================
 function renderFilters() {
-  const pub = pubMaps();
-  const dn = {}, cn = {};
+  const pub = pubMaps(), dn = {}, cn = {};
   pub.forEach((m) => { dn[m.difficulty] = (dn[m.difficulty] || 0) + 1; m.categories.forEach((c) => { cn[c] = (cn[c] || 0) + 1; }); });
-  $('fDiffList').innerHTML = DIFFS.filter((d) => !d.legacy || dn[d.k]).map((d) =>
-    `<label class="fopt"><input type="checkbox" data-d="${d.k}" ${st.diffs.has(d.k) ? 'checked' : ''}><span class="sw" style="background:${d.c}"></span><span class="t">${d.l}</span><span class="n">${dn[d.k] || 0}</span></label>`).join('');
-  $('fCatList').innerHTML = CATS.map((c) =>
-    `<label class="fopt"><input type="checkbox" data-c="${esc(c.k)}" ${st.cats.has(c.k) ? 'checked' : ''}><span class="t">${esc(c.l)}</span><span class="n">${cn[c.k] || 0}</span></label>`).join('');
+  // 1 件も無い難易度・種類のボタンは出さない (押しても空になるだけなので)
+  const pill = (on, attr, label, n, c) => `<button type="button" class="pill ${on ? 'on' : ''}" aria-pressed="${on}" ${attr} ${c ? `style="--d:${c}"` : ''}>${c ? '<span class="sw"></span>' : ''}${esc(label)}<span class="n">${n}</span></button>`;
+  $('fDiffList').innerHTML = DIFFS.filter((d) => dn[d.k] || st.diffs.has(d.k)).map((d) => pill(st.diffs.has(d.k), `data-d="${d.k}"`, d.l, dn[d.k] || 0, d.c)).join('');
+  $('fCatList').innerHTML = CATS.filter((c) => cn[c.k] || st.cats.has(c.k)).map((c) => pill(st.cats.has(c.k), `data-c="${esc(c.k)}"`, c.k, cn[c.k] || 0, '')).join('');
   $('tileFav').classList.toggle('on', st.favOnly);
   $('tileFav').setAttribute('aria-pressed', st.favOnly ? 'true' : 'false');
   $('tileFav').querySelector('i').className = 'ti ' + (st.favOnly ? 'ti-star-filled' : 'ti-star');
+  $('clrAll').classList.toggle('hidden', !(st.diffs.size || st.cats.size || st.favOnly || st.q));
+  $('sortSel').value = st.sort;
 }
 function onFilterChange() {
-  lsSet('zg_fdiff', Array.from(st.diffs)); lsSet('zg_fcat', Array.from(st.cats)); lsSet('zg_sort', st.sort);
-  if (route.page !== 'browse') location.hash = '#/'; else renderBrowse();
+  lsSet('zg_fdiff', Array.from(st.diffs)); lsSet('zg_fcat', Array.from(st.cats)); lsSet('zg_sort2', st.sort);
+  if (route.page !== 'browse') location.hash = '#/maps'; else renderBrowse();
   renderFilters();
 }
 
@@ -227,13 +245,14 @@ function filtered() {
     if (st.diffs.size && !st.diffs.has(m.difficulty)) return false;
     if (st.cats.size && !m.categories.some((c) => st.cats.has(c))) return false;
     if (q) {
-      const hay = [m.name, m.theme, m.desc, m.categories.join(' '), diffMeta(m.difficulty).l].join(' ').toLowerCase();
+      const hay = [m.name, m.name.replace(/_/g, ' '), m.theme, m.desc, m.categories.join(' '), diffMeta(m.difficulty).l].join(' ').toLowerCase();
       if (q.split(/\s+/).some((w) => hay.indexOf(w) < 0)) return false;
     }
     return true;
   });
   const strip = (n) => ss(n).replace(/^ze_/i, '').toLowerCase();
-  if (st.sort === 'name') list.sort((a, b) => strip(a.name).localeCompare(strip(b.name)));
+  if (st.sort === 'guide') list.sort((a, b) => guideScore(b) - guideScore(a) || strip(a.name).localeCompare(strip(b.name)));
+  else if (st.sort === 'name') list.sort((a, b) => strip(a.name).localeCompare(strip(b.name)));
   else if (st.sort === 'diff') list.sort((a, b) => diffRank(b.difficulty) - diffRank(a.difficulty) || strip(a.name).localeCompare(strip(b.name)));
   else list.sort((a, b) => ss(b.addedAt || b.updatedAt).localeCompare(ss(a.addedAt || a.updatedAt)));
   return list;
@@ -245,40 +264,146 @@ function coreName(n) {
 function kvHtml(img, name) {
   return img ? `<img loading="lazy" src="${img}" alt="">` : `<span class="kv-type" aria-hidden="true">${esc(coreName(name))}</span>`;
 }
+function specText(m) {
+  return [['ステージ', m.nStages], ['アイテム', m.nItems], ['コツ', m.nTips]].filter((x) => x[1] > 0).map((x) => `<span>${x[0]} <b>${x[1]}</b></span>`).join('');
+}
 function cardHtml(m) {
-  const d = diffMeta(m.difficulty);
-  const img = m.thumbs.map(safeUrl).find(Boolean);
-  const cats = m.categories.map((c) => `<button type="button" class="cat" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
-  const sub = m.theme && m.theme !== '—' ? m.theme : '';
-  const spec = [['ステージ', m.nStages], ['アイテム', m.nItems], ['Tips', m.nTips]].filter((x) => x[1] > 0);
-  return `<article class="card" data-id="${esc(m.id)}">
-    <div class="card-kv">${kvHtml(img, m.name)}<span class="dtag" style="--d:${d.c}">${esc(d.l)}</span>
-      <button type="button" class="fav ${isFav(m.id) ? 'on' : ''}" data-fav="${esc(m.id)}" aria-label="${isFav(m.id) ? 'お気に入りから外す' : 'お気に入りに追加'}"><i class="ti ${isFav(m.id) ? 'ti-star-filled' : 'ti-star'}"></i></button></div>
+  const d = diffMeta(m.difficulty), fav = isFav(m.id);
+  const sub = m.theme && m.theme !== '—' ? m.theme : m.categories.join(' / ');
+  return `<article class="card" data-id="${esc(m.id)}" style="--d:${d.c}">
+    <div class="card-kv">${kvHtml(mapImg(m), m.name)}<span class="dtag">${esc(d.l)}</span>
+      <button type="button" class="fav ${fav ? 'on' : ''}" data-fav="${esc(m.id)}" aria-label="${fav ? 'お気に入りから外す' : 'お気に入りに追加'}"><i class="ti ${fav ? 'ti-star-filled' : 'ti-star'}"></i></button></div>
     <div class="card-body">
       <a class="card-name" href="#/map/${encodeURIComponent(m.id)}">${esc(m.name)}</a>
-      ${sub ? `<p class="card-sub">${esc(sub)}</p>` : ''}
-      ${spec.length ? `<dl class="card-spec">${spec.map((x) => `<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl>` : ''}
-      ${cats ? `<div class="card-cats">${cats}</div>` : ''}
+      <p class="card-sub">${esc(sub)}</p>
+      <p class="card-spec">${specText(m)}</p>
     </div>
   </article>`;
 }
+function rowHtml(m) {
+  const d = diffMeta(m.difficulty);
+  return `<a class="mrow2" href="#/map/${encodeURIComponent(m.id)}" style="--d:${d.c}"><span class="th">${kvHtml(mapImg(m), m.name)}</span><span class="nm">${esc(m.name)}</span><span class="df">${esc(d.l)}</span></a>`;
+}
 function renderBrowse() {
   const list = filtered();
-  $('browseTitle').textContent = st.favOnly ? 'FAVORITES' : 'MAPS';
-  $('browseTitleJa').textContent = st.favOnly ? 'お気に入り' : 'マップ一覧';
-  $('browseCnt').textContent = list.length;
-  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.sort === st.sort));
-  const chips = [];
-  st.diffs.forEach((k) => chips.push(`<button type="button" class="chip" data-rmd="${k}">${esc(diffMeta(k).l)}<i class="ti ti-x"></i></button>`));
-  st.cats.forEach((k) => chips.push(`<button type="button" class="chip" data-rmc="${esc(k)}">${esc(k)}<i class="ti ti-x"></i></button>`));
-
-  $('activeChips').innerHTML = chips.join('');
-  $('activeChips').classList.toggle('hidden', !chips.length);
   if (!ready) { $('mapGrid').innerHTML = '<div class="empty-box" style="grid-column:1/-1">読み込み中</div>'; $('browseCnt').textContent = ''; return; }
-  $('mapGrid').innerHTML = list.length ? list.map(cardHtml).join('')
+  $('browseCnt').textContent = list.length + ' マップ';
+  const full = list.filter(hasGuide), bare = list.filter((m) => !hasGuide(m));
+  $('mapGrid').innerHTML = list.length ? full.map(cardHtml).join('')
+    + (bare.length ? `<div class="bare"><h2>攻略がまだないマップ</h2><p>攻略を書いてくれる人を募集しています。マップを開いて「編集を提案」から書けます。</p><div class="rows">${bare.map(rowHtml).join('')}</div></div>` : '')
     : `<div class="empty-box" style="grid-column:1/-1">${maps.length
-      ? `<b>条件に合うマップはありません</b>絞り込みや検索の言葉を変えてください。<br><button class="btn" type="button" data-clearall="1">絞り込みを解除</button>`
-      : '<b>マップを読み込めませんでした</b>時間をおいてページを再読み込みしてください。'}</div>`;
+      ? `<b>条件に合うマップはありません</b>検索の言葉か絞り込みを変えてください。<br><button class="btn" type="button" data-clearall="1">絞り込みを解除</button>`
+      : '<b>マップを読み込めませんでした</b>時間をおいて、ページを読み込み直してください。'}</div>`;
+}
+
+// ================= ロビー (トップ) =================
+let autoList = null, liveSrv = null, songsP = null, songs = [], myProf = null, myProfOf = '';
+const one1 = (q) => rest(q).then((r) => (Array.isArray(r) ? r[0] : null)).catch(() => null);
+function loadSongs() {
+  if (!songsP) songsP = Promise.all([one1('site_kv?select=data&key=eq.mvp'), one1('site_kv?select=data&key=eq.mvp_site')]).then(([c, x]) => (songs = mergeMvpCatalog(c && c.data, x && x.data)));
+  return songsP;
+}
+const songRow = (t) => { const u = safeUrl(t.preview || ''); return `<div class="trk"><button type="button" class="trk-play ${t.image ? 'has-art' : ''}" ${t.image ? `style="--art:url('${safeUrl(t.image)}')"` : ''} data-play="${esc(t.id)}" data-url="${esc(u)}" ${u ? '' : 'disabled'} aria-label="${esc(t.name)} を試聴"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-pause-filled"></i></button><div class="trk-t"><b>${esc(t.name)}</b><span>${esc(t.artist || '')}</span></div><span class="trk-price">${t.price > 0 ? Number(t.price).toLocaleString() + ' pt' : '無料'}</span></div>`; };
+const reHome = () => { if (route.page === 'home') renderHome(); };
+function loadServer() { return one1('site_kv?select=data&key=eq.server').then((r) => { liveSrv = r && r.data; reHome(); }); }
+function loadHomeData() {
+  if (auth.steamid && myProfOf !== auth.steamid) { myProfOf = auth.steamid; one1('players?select=profile&steamid=eq.' + auth.steamid).then((r) => { myProf = r && r.profile; reHome(); }); }
+  if (autoList) return;
+  autoList = [];
+  rest('map_auto?select=name,data,updated_at&order=updated_at.desc&limit=6').then((r) => { autoList = Array.isArray(r) ? r : []; reHome(); }).catch(() => {});
+  loadServer(); loadSongs().then(reHome); loadPlayers().then(reHome);
+}
+// ロビーを開いている間だけ、サーバーの様子を 1 分ごとに読み直す
+setInterval(() => { if (route.page === 'home' && ready && !document.hidden) loadServer(); }, 60000);
+// シーズンは 2 か月ごと (1〜2 月 = 1)。ゲームサーバーと同じ数え方で、日本時間の月初めに変わる
+function seasonNow() {
+  const j = new Date(Date.now() + 324e5), y = j.getUTCFullYear(), n = Math.floor(j.getUTCMonth() / 2);
+  return { name: y + ' シーズン' + (n + 1), left: Date.UTC(y, n * 2 + 2, 1) - 324e5 - Date.now() };
+}
+// 背景: マップの画像を敷く。小さい画像はぼやけて汚いので、横 700 以上のときだけ使う
+let bgOf = '';
+function setLobbyBg(m) {
+  const key = m ? m.id : '';
+  if (bgOf === key) return; bgOf = key;
+  const put = (src) => { if (bgOf === key) $('lbBg').innerHTML = `<img src="${src}" alt="">${src === 'lobby.jpg' ? '<span class="lb-cr">背景: ze_evernight</span>' : ''}`; };
+  if (!m) { put('lobby.jpg'); return; }
+  const tryImg = (u) => new Promise((ok) => { if (!u) { ok(false); return; } const im = new Image(); im.onload = () => { const g = im.naturalWidth >= 700; if (g) put(u); ok(g); }; im.onerror = () => ok(false); im.src = u; });
+  rest('maps?select=u:data->>imageUrl&id=eq.' + encodeURIComponent(m.id)).then((r) => safeUrl(r && r[0] && r[0].u)).catch(() => '')
+    .then(tryImg).then((g) => g || tryImg(safeUrl(wsImg[wsIdOf(m)]))).then((g) => { if (!g) put('lobby.jpg'); });
+}
+const byName = (n) => pubMaps().find((m) => m.name.toLowerCase() === ss(n).toLowerCase());
+function agoJa(t) {
+  const h = (Date.now() - new Date(t).getTime()) / 36e5;
+  return h < 1 ? '1 時間以内' : h < 24 ? Math.floor(h) + ' 時間前' : Math.floor(h / 24) + ' 日前';
+}
+function renderHome() {
+  if (!ready) return;
+  loadHomeData();
+  const pub = pubMaps(), sv = liveSrv && liveSrv.map ? liveSrv : null;
+  const on = !!sv && Date.now() - Date.parse(sv.at || '') < 150000;
+  const mapName = sv ? ss(sv.map) : '', m = mapName ? byName(mapName) : null, d = m ? diffMeta(m.difficulty) : null;
+  setLobbyBg(m);
+  const ttl = mapName ? coreName(mapName) : "COCO'S SERVER";
+  const addr = /^[\w.-]+:\d{2,5}$/.test(CFG.serverAddress || '') ? CFG.serverAddress : '';
+  const main = on && addr ? `<a class="go" href="steam://connect/${addr}"><i class="ti ti-player-play-filled" aria-hidden="true"></i>サーバーに入る</a>`
+    : auth.steamid ? '<a class="go" href="#/me">マイページを開く</a>' : '<button class="go" type="button" data-login="1"><i class="ti ti-brand-steam" aria-hidden="true"></i>Steam でログイン</button>';
+  $('lbMain').innerHTML = `<p class="live ${on ? 'on' : ''}"><i></i>${!sv ? 'CS2 Zombie Escape のサーバー' : on ? `開いています　${sv.players | 0} 人` : 'いまは閉まっています'}</p>
+    <h1 class="${ttl.length > 22 ? 'xs' : ttl.length > 12 ? 's' : ''}">${esc(ttl)}</h1>
+    ${mapName ? `<p class="lb-sub">${on ? 'いま遊んでいるマップ' : '最後に遊んだマップ'}　${esc(mapName)}${d ? `　<b style="color:${d.c}">${esc(d.l)}</b>` : ''}</p>` : ''}
+    <div class="lb-go">${main}${m ? `<a class="go2" href="#/map/${encodeURIComponent(m.id)}">このマップの攻略を見る</a>` : ''}</div>`;
+  const pn = (t, href, more, body) => `<section class="pn"><h2>${t}${more ? `<a href="${href}">${more}</a>` : ''}</h2>${body}</section>`;
+  const se = seasonNow(), ps = myProf && myProf.pass, me = ps && ps.season && ps.season.end > Date.now() ? ps.season : null;
+  let r = pn(`${se.name}<small>残り ${spanJa(se.left, true)}</small>`, '', '', me
+    ? `<a class="tier" href="#/me/season"><span>ランク</span><b>${me.tier | 0}</b><span>/ ${me.tiers | 0}</span></a><div class="pbar"><span style="width:${me.need ? Math.min(100, Math.floor((me.cur | 0) * 100 / me.need)) : 100}%"></span></div>`
+    : `<p class="pn-t">${auth.steamid ? 'サーバーで遊ぶと、ここに自分のランクが出ます。' : 'ログインすると、自分のランクとごほうびが出ます。'}</p>`);
+  const dl = ps && ps.dailyEnd > Date.now() && Array.isArray(ps.daily) ? ps.daily : null;
+  if (dl) r += pn('今日のお題', '#/me/season', 'すべて', `<ul class="qs">${dl.map((q) => `<li class="${q.done ? 'done' : ''}">${esc(q.n)}<b>${q.done ? '達成' : Math.floor(Math.min(1, (q.p || 0) / Math.max(1, q.g)) * 100) + '%'}</b></li>`).join('')}</ul>`);
+  const top = (players || []).map((p) => Object.assign({ p }, rw(p, 'all'))).filter((x) => x.r >= RANK_MIN).sort((a, b) => pct(b.w, b.r) - pct(a.w, a.r) || b.w - a.w).slice(0, 5);
+  if (top.length) r += pn('勝率ランキング', '#/ranking', 'すべて', '<ol class="rk">' + top.map((x, i) => `<li><a href="#/player/${esc(x.p.steamid)}"><i>${i + 1}</i>${avatarHtml(x.p)}<span class="nm">${esc(x.p.name || x.p.steamid)}</span><b>${pct(x.w, x.r)}%</b></a></li>`).join('') + '</ol>');
+  if (songs.length) r += pn('MVP の曲', '#/me/shop', 'ショップ', `<div class="trks">${songs.slice(-(dl ? 2 : 3)).reverse().map(songRow).join('')}</div>`);
+  if (!mvpAudio) $('lbSide').innerHTML = r;   // 試聴の間は書き直さない (再生中の表示が消えるため)
+
+  const sec = (t, href, more, body) => `<section class="hsec"><div class="hsec-h"><h2>${t}</h2>${href ? `<a href="${href}">${more}</a>` : ''}</div>${body}</section>`;
+  const rec = (autoList || []).map((a) => ({ a, m: byName(a.name) })).filter((x) => x.m).slice(0, 6);
+  const best = pub.filter((x) => x.nTips > 0 && x.nStages > 0).sort((a, b) => (mapImg(b) ? 1 : 0) - (mapImg(a) ? 1 : 0) || guideScore(b) - guideScore(a)).slice(0, 3);
+  $('homeBody').innerHTML = (rec.length ? sec('最近遊ばれたマップ', '', '', '<div class="rec">' + rec.map(({ a, m: x }) => {
+    const n = a.data.rounds | 0, w = a.data.wins | 0;
+    return `<a href="#/map/${encodeURIComponent(x.id)}" style="--d:${diffMeta(x.difficulty).c}"><span class="th">${kvHtml(mapImg(x), x.name)}</span><span class="tx"><b>${esc(x.name)}</b><span>${agoJa(a.updated_at)}</span></span><span class="cr"><b>${w}</b> / ${n}<span>クリア / 挑戦</span></span></a>`;
+  }).join('') + '</div>') : '') + (best.length ? sec('攻略がそろっているマップ', '#/maps', 'マップ図鑑', `<div class="grid three">${best.map(cardHtml).join('')}</div>`) : '');
+}
+
+// ================= 検索 (打つと候補が出る) =================
+function setupSearch(inp, box) {
+  let cur = -1, hits = [];
+  const close = () => { box.classList.add('hidden'); cur = -1; };
+  const draw = () => {
+    const q = inp.value.trim();
+    if (!q || route.page === 'browse') { close(); return; }
+    hits = searchMaps(q).slice(0, 6);
+    box.innerHTML = hits.length ? hits.map((m, i) => `<a href="#/map/${encodeURIComponent(m.id)}" class="${i === cur ? 'cur' : ''}" style="--d:${diffMeta(m.difficulty).c}"><span class="th">${kvHtml(mapImg(m), m.name)}</span><span class="nm">${esc(m.name)}</span><span class="df">${esc(diffMeta(m.difficulty).l)}</span></a>`).join('')
+      : '<p>見つかりません。名前の一部だけでも探せます。</p>';
+    box.classList.remove('hidden');
+  };
+  inp.addEventListener('input', () => {
+    cur = -1; st.q = inp.value;
+    [$('q'), $('qh')].forEach((x) => { if (x !== inp) x.value = inp.value; });
+    if (route.page === 'browse') { renderBrowse(); renderFilters(); }
+    draw();
+  });
+  inp.addEventListener('focus', draw);
+  inp.addEventListener('keydown', (e) => {
+    if (box.classList.contains('hidden')) return;
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length) { e.preventDefault(); cur = (cur + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; draw(); }
+    else if (e.key === 'Escape') close();
+    else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); close(); inp.blur(); location.hash = cur >= 0 || hits.length === 1 ? '#/map/' + encodeURIComponent(hits[Math.max(0, cur)].id) : '#/maps'; }
+  });
+  box.addEventListener('click', (e) => { if (e.target.closest('a')) { close(); inp.blur(); st.q = ''; $('q').value = ''; $('qh').value = ''; } });
+  document.addEventListener('click', (e) => { if (!box.contains(e.target) && e.target !== inp) close(); });
+}
+function searchMaps(q) {
+  const w = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return pubMaps().filter((m) => { const h = [m.name, m.name.replace(/_/g, ' '), m.theme, m.categories.join(' '), diffMeta(m.difficulty).l].join(' ').toLowerCase(); return w.every((x) => h.includes(x)); })
+    .sort((a, b) => guideScore(b) - guideScore(a));
 }
 
 // ================= マップ詳細 =================
@@ -385,12 +510,12 @@ function stagePages(s) {
   // 前の形 (画像 1 枚 + 説明) は 1 ページとして見せる
   return [{ title: '', images: s.imageUrl ? [s.imageUrl] : [], body: ss(s.body), videos: s.videoUrl ? [s.videoUrl] : [] }];
 }
-function stagePageHtml(i, p, pg, hidden) {
+function stagePageHtml(i, p, pg, hidden, hasCap) {
   const imgs = pg.images.filter((u) => safeUrl(u)), hasText = pg.title.trim() || pg.body.trim() || pg.videos.length;
   const media = imgs.length ? `<div class="sp-media"><a class="sp-main" href="${safeUrl(imgs[0])}" target="_blank" rel="noopener" id="spm_${i}_${p}"><img src="${safeUrl(imgs[0])}" alt="" loading="lazy"></a>`
     + (imgs.length > 1 ? `<div class="sp-thumbs">${imgs.map((u, g) => `<button type="button" class="${g ? '' : 'on'}" data-spg="${i}:${p}:${g}"><img src="${safeUrl(u)}" alt="" loading="lazy"></button>`).join('')}</div>` : '') + '</div>' : '';
   const text = hasText ? `<div class="sp-text">${pg.title.trim() ? `<h3 class="sp-ttl">${esc(pg.title)}</h3>` : ''}${pg.body.trim() ? `<div class="st-body ttext">${mdHtml(pg.body, true)}</div>` : ''}${pg.videos.map((u) => `<div class="st-vid">${mediaEmbed(u)}</div>`).join('')}</div>` : '';
-  return `<div class="spage ${media && text ? 'two' : ''} ${hidden ? 'hidden' : ''}" id="sp_${i}_${p}">${media}${text}${!media && !text ? '<div class="noimg">まだ何も書かれていません</div>' : ''}</div>`;
+  return `<div class="spage ${media && text ? 'two' : ''} ${hidden ? 'hidden' : ''}" id="sp_${i}_${p}">${media}${text}${!media && !text && !hasCap ? '<div class="noimg">まだ何も書かれていません</div>' : ''}</div>`;
 }
 function stageHtml(s, i) {
   const pages = stagePages(s), n = pages.length;
@@ -398,7 +523,7 @@ function stageHtml(s, i) {
     + `<div class="st-head"><span class="st-no">STAGE ${i + 1}</span><span class="st-nm">${esc(s.name || '')}</span>${n > 1 ? `<span class="st-pc">${n} ページ</span>` : ''}</div>`
     + (s.caption ? `<div class="cap">${esc(s.caption)}</div>` : '')
     + (n > 1 ? `<div class="sp-tabs">${pages.map((pg, p) => `<button type="button" class="${p ? '' : 'on'}" data-sp="${i}:${p}"><b>${p + 1}</b>${pg.title.trim() ? ' ' + esc(pg.title) : ''}</button>`).join('')}</div>` : '')
-    + pages.map((pg, p) => stagePageHtml(i, p, pg, p > 0)).join('')
+    + pages.map((pg, p) => stagePageHtml(i, p, pg, p > 0, !!s.caption)).join('')
     + (n > 1 ? `<div class="sp-nav"><button type="button" class="btn sm" data-spn="${i}:-1"><i class="ti ti-chevron-left"></i>前のページ</button><span id="spc_${i}">1 / ${n}</span><button type="button" class="btn sm" data-spn="${i}:1">次のページ<i class="ti ti-chevron-right"></i></button></div>` : '')
     + '</div>';
 }
@@ -413,15 +538,22 @@ function showStagePage(i, p) {
 }
 function drawMap(m, isProposal) {
   const el = $('pgMap');
-  if (!m) { el.innerHTML = '<button class="back" type="button" onclick="location.hash=\'#/\'"><i class="ti ti-arrow-left"></i>マップ一覧</button><div class="empty-box" style="margin-top:24px"><b>このマップは見つかりません</b>削除されたか、URL が変わっています。</div>'; return; }
+  if (!m) { el.innerHTML = '<button class="back" type="button" onclick="location.hash=\'#/maps\'"><i class="ti ti-arrow-left"></i>マップ一覧</button><div class="empty-box" style="margin-top:24px"><b>このマップは見つかりません</b>削除されたか、URL が変わっています。</div>'; return; }
   const d = diffMeta(m.difficulty), dr = Math.max(0, DIFFS.filter((x) => !x.legacy).findIndex((x) => x.k === m.difficulty));
   const bar = DIFFS.filter((x) => !x.legacy).map((x, i) => `<span style="${i <= dr && diffRank(m.difficulty) >= 0 ? 'background:' + d.c : ''}"></span>`).join('');
-  const img = safeUrl(m.imageUrl);
+  const img = mapImg(m);
   const ws = /^\d{6,12}$/.test(ss(m.workshopId)) ? `<a href="https://steamcommunity.com/sharedfiles/filedetails/?id=${m.workshopId}" target="_blank" rel="noopener">Steam ワークショップで開く</a>` : '';
-  const shead = (id, en, ja) => `<h2 class="shead" id="sec-${id}"><span class="en">${en}</span><span class="ja">${ja}</span></h2>`;
+  const shead = (id, en, ja) => `<h2 class="shead" id="sec-${id}"><span class="ja">${ja}</span></h2>`;
   const toc = [['ov', '概要']];
   let body = '';
-  if (youtubeId(m.videoUrl)) { toc.push(['vid', '動画']); body += '<section class="msec">' + shead('vid', 'MOVIE', '動画') + ytEmbed(m.videoUrl) + '</section>'; }
+  if (m.tips.length) {
+    toc.push(['tp', '攻略のコツ']);
+    body += '<section class="msec">' + shead('tp', 'TIPS', '攻略のコツ') + '<ul class="tips">' + m.tips.map((t) => {
+      // 13px は入力欄の初期値なので、本文の大きさに合わせる
+      const fs = t.fontSize | 0, style = (fs && fs !== 13 ? `font-size:${Math.min(24, Math.max(11, fs))}px;` : '') + (/^#[0-9a-f]{3,8}$/i.test(t.textColor || '') ? `color:${t.textColor};` : '');
+      return `<li class="tip"><div class="ttext" style="${style}">${mdHtml(t.text)}</div>${safeUrl(t.imageUrl) ? `<img class="timg" src="${safeUrl(t.imageUrl)}" alt="">` : ''}</li>`;
+    }).join('') + '</ul></section>';
+  }
   if (m.stages.length) {
     toc.push(['st', 'ステージ']);
     body += '<section class="msec">' + shead('st', 'STAGE', 'ステージ');
@@ -435,22 +567,18 @@ function drawMap(m, isProposal) {
       const arr = m.items.map((it, ii) => ({ it, ii })).filter((o) => itemTeam(o.it) === tk);
       if (!arr.length) return;
       body += `<h3 class="team-head ${tk}"><span class="sw"></span>${TEAM[tk].l}<span class="n">${arr.length}</span></h3><div class="items">`;
-      body += arr.map((o) => {
+      const hasPh = (o) => safeUrl((o.it.images && o.it.images[0]) || o.it.imageUrl) || (Array.isArray(o.it.videos) && o.it.videos.some((u) => ss(u).trim()));
+      const bare = arr.filter((o) => !hasPh(o));
+      body += arr.filter(hasPh).map((o) => {
         const first = (o.it.images && o.it.images[0]) || o.it.imageUrl;
         const nv = Array.isArray(o.it.videos) ? o.it.videos.filter((u) => ss(u).trim()).length : 0;
         return `<button type="button" class="item ${tk}" data-ii="${o.ii}"><div class="ph">${safeUrl(first) ? `<img src="${safeUrl(first)}" alt="" loading="lazy">` : (nv ? videoThumb(o.it.videos[0]) : '<i class="ti ti-box"></i>')}${nv ? `<span class="vbadge"><i class="ti ti-player-play-filled"></i>${nv > 1 ? nv : ''}</span>` : ''}</div><div class="nm">${esc(o.it.name)}</div><div class="tg">${esc(o.it.cat || 'その他')}</div></button>`;
       }).join('') + '</div>';
+      if (bare.length) body += '<div class="ilist">' + bare.map((o) => `<button type="button" class="${tk}" data-ii="${o.ii}"><b>${esc(o.it.name)}</b><span class="c">${[o.it.cat, o.it.duration && '効果 ' + o.it.duration, o.it.cooldown && 'CD ' + o.it.cooldown].filter(Boolean).map(esc).join('　')}</span>${o.it.desc ? `<span class="ds">${esc(ss(o.it.desc).replace(/\[(img|yt):[^\]]*\]|[*#`_]/g, '').trim())}</span>` : ''}</button>`).join('') + '</div>';
     });
     body += '</section>';
   }
-  if (m.tips.length) {
-    toc.push(['tp', 'Tips']);
-    body += '<section class="msec">' + shead('tp', 'TIPS', '攻略のコツ') + '<ul class="tips">' + m.tips.map((t) => {
-      // 13px は入力欄の初期値なので、本文の大きさに合わせる
-      const fs = t.fontSize | 0, style = (fs && fs !== 13 ? `font-size:${Math.min(24, Math.max(11, fs))}px;` : '') + (/^#[0-9a-f]{3,8}$/i.test(t.textColor || '') ? `color:${t.textColor};` : '');
-      return `<li class="tip"><div class="ttext" style="${style}">${mdHtml(t.text)}</div>${safeUrl(t.imageUrl) ? `<img class="timg" src="${safeUrl(t.imageUrl)}" alt="">` : ''}</li>`;
-    }).join('') + '</ul></section>';
-  }
+  if (youtubeId(m.videoUrl)) { toc.push(['vid', '動画']); body += '<section class="msec">' + shead('vid', 'MOVIE', '動画') + '<div class="movie">' + ytEmbed(m.videoUrl) + '</div>' + '</section>'; }
   if (m.bgms.length) { toc.push(['bgm', 'BGM']); body += '<section class="msec">' + shead('bgm', 'BGM', '使われている曲') + '<div class="bgm-list">' + m.bgms.map(bgmHtml).join('') + '</div></section>'; }
 
   let actions;
@@ -462,7 +590,7 @@ function drawMap(m, isProposal) {
   }
   const spec = [`<div><dt>難易度</dt><dd>${diffRank(m.difficulty) >= 0 && !d.legacy ? `<span class="gauge" aria-hidden="true">${bar}</span>` : ''}<span class="dname" style="color:${d.c}">${esc(d.l)}</span></dd></div>`];
   if (m.length && m.length !== '—') spec.push(`<div><dt>クリア目安</dt><dd>${esc(m.length)}</dd></div>`);
-  if (m.categories.length) spec.push(`<div><dt>カテゴリ</dt><dd>${m.categories.map((c) => `<a class="cat" href="#/" data-cat="${esc(c)}" style="display:inline-flex;align-items:center">${esc(c)}</a>`).join('')}</dd></div>`);
+  if (m.categories.length) spec.push(`<div><dt>カテゴリ</dt><dd>${m.categories.map((c) => `<a class="cat" href="#/maps" data-cat="${esc(c)}" style="display:inline-flex;align-items:center">${esc(c)}</a>`).join('')}</dd></div>`);
   if (ws) spec.push(`<div><dt>配布</dt><dd>${ws}</dd></div>`);
   if (m.author) spec.push(`<div><dt>作者</dt><dd>${esc(m.author)}</dd></div>`);
   el.innerHTML = `<div class="mhero ${img ? '' : 'noimg'}">
@@ -508,7 +636,7 @@ function drawMap(m, isProposal) {
     }
     if (t.dataset.ii != null) { openItem(m.items[+t.dataset.ii]); return; }
     const a = t.dataset.act;
-    if (a === 'back') { if (history.length > 1 && route.prev) history.back(); else location.hash = '#/'; }
+    if (a === 'back') { if (history.length > 1 && route.prev) history.back(); else location.hash = '#/maps'; }
     else if (a === 'discord') openDiscord(m);
     else if (a === 'copy') copyText(location.href, 'URL をコピーしました');
     else if (a === 'delete') deleteMapUi(m);
@@ -523,7 +651,7 @@ function loadAutoRec(m) {
     if (location.hash !== want || !rows || !rows[0] || !$('autoRec')) return;
     const a = rows[0].data || {}, at = rows[0].updated_at;
     const ymd = (sec) => { if (!sec) return ''; const d = new Date(sec * 1000); return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate(); };
-    let h = `<h2 class="shead" id="sec-auto"><span class="en">RECORD</span><span class="ja">サーバーの記録</span><span class="sub">サーバーが自動で記録しています。最終更新 ${esc(new Date(at).toLocaleString('ja-JP'))}</span></h2>`;
+    let h = `<h2 class="shead" id="sec-auto"><span class="ja">サーバーの記録</span><span class="sub">サーバーが自動で記録しています。最終更新 ${esc(new Date(at).toLocaleString('ja-JP'))}</span></h2>`;
     h += `<div class="stats" style="margin-top:0"><div class="stat"><div class="k">遊ばれたラウンド</div><div class="v">${a.rounds | 0}</div></div><div class="stat"><div class="k">クリア</div><div class="v">${a.wins | 0}</div></div><div class="stat hl"><div class="k">クリア率</div><div class="v">${pct(a.wins | 0, a.rounds | 0)}%</div></div><div class="stat"><div class="k">ボス</div><div class="v">${(a.bosses || []).length}</div></div></div>`;
     const stg = (a.stages || []).filter((x) => x.plays > 0);
     if (stg.length) {
@@ -595,7 +723,7 @@ function deleteMapUi(m) {
   if (!auth.admin) { toast('削除は管理者だけです'); return; }
   if (!confirm('「' + m.name + '」を削除しますか？')) return;
   loading(true);
-  fn('deleteMap', { id: m.id }).then(() => { maps = maps.filter((x) => x.id !== m.id); toast('削除しました'); location.hash = '#/'; })
+  fn('deleteMap', { id: m.id }).then(() => { maps = maps.filter((x) => x.id !== m.id); toast('削除しました'); location.hash = '#/maps'; })
     .catch((e) => toast('削除できませんでした: ' + e.message)).finally(() => loading(false));
 }
 function approvePending(id) {
@@ -622,7 +750,7 @@ function approveProposal2(p) {
 }
 function rejectProposal(id) {
   if (!confirm('この編集提案を却下しますか？ (元のマップはそのまま)')) return;
-  fn('deleteMap', { id }).then(() => { toast('却下しました'); return loadAll(); }).then(() => { renderAdmin(); location.hash = '#/'; }).catch((e) => toast(e.message));
+  fn('deleteMap', { id }).then(() => { toast('却下しました'); return loadAll(); }).then(() => { renderAdmin(); location.hash = '#/maps'; }).catch((e) => toast(e.message));
 }
 function renderAdmin() {
   const pend = maps.filter((m) => m.status === 'pending');
@@ -952,7 +1080,7 @@ function startEdit(id) {
   getFull(id).then((m) => { $('btnSave').disabled = false; fillEdit(m, id); }).catch((e) => toast(e.message));
 }
 function fillEdit(m, id) {
-  if (!m) { toast('マップが見つかりません'); location.hash = '#/'; return; }
+  if (!m) { toast('マップが見つかりません'); location.hash = '#/maps'; return; }
   editFull = m;
   editId = id;
   $('fName').value = m.name || ''; fillDiffSelect(m.difficulty || 'normal');
@@ -1031,7 +1159,7 @@ function confirmSubmit() {
   lsSet('zg_nick', nm);
   const o = Object.assign(pendingSubmit, { submitter: nm });
   closeModal('submitModal');
-  saveRow(o).then(() => { pendingSubmit = null; toast('申請を受け付けました。管理人の確認後に公開されます'); location.hash = '#/'; return loadAll(); })
+  saveRow(o).then(() => { pendingSubmit = null; toast('申請を受け付けました。管理人の確認後に公開されます'); location.hash = '#/maps'; return loadAll(); })
     .catch((e) => toast('申請できませんでした: ' + e.message));
 }
 
@@ -1165,7 +1293,7 @@ function renderAppLink(arg) {
   const el = $('pgPlayer');
   const m = /^(\d{4,5})\/([a-z0-9]{16,64})$/.exec(arg || '');
   const port = m ? Number(m[1]) : 0;
-  const head = '<div class="phead"><h1 class="disp">APP</h1><p class="phead-ja">ZE アプリと連携</p></div>';
+  const head = '<div class="lhead"><h1>ZE アプリと連携</h1></div>';
   if (!m || port < 1024 || port > 65535) { el.innerHTML = head + '<div class="empty-box"><b>連携の URL がおかしいです</b>ZE アプリの「ZE GUIDE にログイン」からやり直してください。</div>'; return; }
   if (!auth.steamid) {
     el.innerHTML = head + '<p class="hint" style="max-width:60ch;margin-bottom:20px">ZE アプリでキットを自動で更新するには、管理人の Steam アカウントでログインしてください。</p><button class="cta" type="button" id="alLogin"><i class="ti ti-brand-steam"></i>Steam でログイン</button>';
@@ -1207,11 +1335,19 @@ function renderPlayer(sid, isMe, sub) {
   const el = $('pgPlayer');
   stopPreview();
   if (isMe && !auth.steamid) {
-    el.innerHTML = `<div class="phead"><h1 class="disp">MY PAGE</h1><p class="phead-ja">マイページ</p></div><p class="hint" style="max-width:60ch;margin-bottom:24px">Steam でログインすると、レベル、ZE ポイント、MVP 音楽、スキンと装備、最近遊んだマップ、称号を確認できます。MVP の曲と称号はここから付け替えられます。</p><button class="cta" type="button" id="loginBtn2"><i class="ti ti-brand-steam"></i>Steam でログイン</button>`;
-    $('loginBtn2').onclick = login; return;
+    const t = { season: ['シーズン', 'ログインすると、シーズンパスのランクとごほうび、デイリーとウィークリーのお題の進み具合が出ます。'], shop: ['ショップ', 'ZE ポイントで、スキンと MVP の曲を買えます。ポイントはサーバーで遊ぶとたまります。'] }[sub]
+      || ['マイページ', 'ログインすると、レベル、ZE ポイント、スキンと MVP の曲、最近遊んだマップの記録が出ます。'];
+    el.innerHTML = `<div class="lhead"><h1>${t[0]}</h1></div><p class="hint" style="max-width:60ch;margin-bottom:24px">${t[1]}</p><button class="btn acc" type="button" id="loginBtn2"><i class="ti ti-brand-steam"></i>Steam でログイン</button><div id="outShop"></div>`;
+    $('loginBtn2').onclick = login;
+    if (sub === 'shop') loadSongs().then((l) => {
+      if (!$('outShop') || !l.length) return;
+      $('outShop').innerHTML = `<h2 class="subh" style="margin-top:44px">MVP の曲</h2><div class="trks">${l.map((x) => songRow(x)).join('')}</div>`;
+      $('outShop').onclick = (e) => { const pl = e.target.closest('[data-play]'); if (pl) playPreview(pl); };
+    });
+    return;
   }
   if (isMe) sid = auth.steamid;
-  const subPage = isMe && (sub === 'titles' || sub === 'season') ? sub : '';
+  const subPage = isMe && ['titles', 'season', 'shop'].includes(sub) ? sub : '';
   el.innerHTML = '<p class="hint" style="padding:44px 0">読み込み中</p>';
   const one = (q) => rest(q).then((r) => (Array.isArray(r) ? r[0] : null)).catch(() => null);
   // ほかの人のページは、名前・アイコン・レベル・称号・勝率だけ (ポイントや持ち物は読まない)
@@ -1228,7 +1364,7 @@ function renderPlayer(sid, isMe, sub) {
     const shareUrl = location.origin + location.pathname + '#/player/' + sid;
     const name = (p && p.name) || 'Steam ユーザー';
     const lv = pf.lv | 0, need = Math.max(1, pf.need | 0), xpPct = lv ? Math.min(100, Math.round((pf.xp | 0) * 100 / need)) : 0;
-    const hero = `<div class="ph">
+    const hero = `<div class="ph ${subPage ? 'mini' : ''}">
       <div class="ph-av">${avatarHtml(p)}${lv ? `<span class="ph-lv"><small>Lv</small>${lv}</span>` : ''}</div>
       <div class="ph-main">
         ${sel ? `<span class="ph-ttl">${esc(sel)}</span>` : ''}
@@ -1248,14 +1384,14 @@ function renderPlayer(sid, isMe, sub) {
     const s = p.stats || {};
     const dget = (k) => (s.diff || {})[k] || {}, cget = (k) => (s.cat || {})[k] || {};
     const brk = (label, color, x) => { const v = pct(x.w | 0, x.r | 0); return `<div class="r"><span class="l">${color ? `<span class="sw" style="background:${color}"></span>` : ''}${esc(label)}</span><div class="rate" style="flex:1;min-width:0"><div class="b"><span style="width:${v}%"></span></div><span class="v">${v}%</span></div><span class="num" style="font-size:12px">${x.w | 0}/${x.r | 0}</span></div>`; };
-    const shead = (en, ja, sub) => `<h2 class="shead"><span class="en">${en}</span><span class="ja">${ja}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</h2>`;
+    const shead = (en, ja, sub) => `<h2 class="shead"><span class="ja">${ja}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</h2>`;
     const statCell = (k, v, sub, hl) => `<div class="stat ${hl ? 'hl' : ''}"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
     // 称号: ゲームから届いた進み具合 (0.99.75 から)。まだ届いていなければ、決まっている称号の一覧だけ
     const ownT = new Set(p.titles || []);
     const tprog = Array.isArray(pf.tprog) ? pf.tprog.filter((x) => x && x.t) : [];
     const tlist = tprog.length ? tprog.map((x) => ({ t: String(x.t), d: String(x.d || ''), v: Number(x.v), g: Number(x.g) })) : TITLES.map(([t, d]) => ({ t, d, v: -1, g: 0 }));
     const tTotal = new Set(tlist.map((x) => x.t).concat([...ownT])).size;
-    const subTabs = isMe ? `<nav class="tabs ptabs" aria-label="マイページ"><a href="#/me" class="${subPage ? '' : 'on'}">プロフィール</a><a href="#/me/season" class="${subPage === 'season' ? 'on' : ''}">シーズン${pf.pass && pf.pass.season ? `<span class="ptab-n">ランク ${pf.pass.season.tier | 0}</span>` : ''}</a><a href="#/me/titles" class="${subPage === 'titles' ? 'on' : ''}">称号<span class="ptab-n">${ownT.size} / ${tTotal}</span></a></nav>` : '';
+    const subTabs = isMe ? `<nav class="tabs ptabs" aria-label="マイページ"><a href="#/me" class="${subPage ? '' : 'on'}">プロフィール</a><a href="#/me/season" class="${subPage === 'season' ? 'on' : ''}">シーズン${pf.pass && pf.pass.season ? `<span class="ptab-n">ランク ${pf.pass.season.tier | 0}</span>` : ''}</a><a href="#/me/shop" class="${subPage === 'shop' ? 'on' : ''}">ショップ</a><a href="#/me/titles" class="${subPage === 'titles' ? 'on' : ''}">称号<span class="ptab-n">${ownT.size} / ${tTotal}</span></a></nav>` : '';
     const bindTitles = () => {
       if (!isMe || !$('titleGrid')) return;
       $('titleGrid').onclick = (e) => {
@@ -1319,14 +1455,14 @@ function renderPlayer(sid, isMe, sub) {
       t += `<div class="tgrid" id="titleGrid">${got.map(ownCard).join('')}<button type="button" class="tc own none ${sel ? '' : 'sel'}" data-title=""><span class="tc-h"><i class="ti ti-circle-off"></i><b>称号なし</b><em class="tc-act">${sel ? '外す' : '付けている'}</em></span><span class="tc-d">名前の前に何も付けない</span></button></div>`;
       el.innerHTML = t; bindPlayerHead(sid, shareUrl); bindTitles(); return;
     }
-    let h = hero + subTabs + `<div class="stats pstats">
+    let h = hero + subTabs + (subPage === 'shop' ? '' : `<div class="stats pstats">
       ${statCell('勝率', pct(p.wins, p.rounds) + '%', `${(p.wins | 0).toLocaleString()} 勝 / ${(p.rounds | 0).toLocaleString()} ラウンド`, true)}
       ${statCell('遊んだ時間', fmtMin(p.playtime_min), '')}
       ${statCell('MVP', (pf.mvps | 0).toLocaleString(), '回')}
       ${pf.clears != null ? statCell('クリア', (pf.clears | 0).toLocaleString(), `${pf.maps | 0} マップ`) : ''}
       ${(() => { const lg = (pf.pass && pf.pass.login) || pf.login; return lg ? statCell('ログイン', (lg.streak | 0) + ' 日連続', `合計 ${lg.total | 0} 日`) : ''; })()}
       ${statCell('称号', ownT.size + ' / ' + tTotal, '<a href="#/me/titles">進み具合を見る</a>')}
-    </div>`;
+    </div>`);
     // インベントリ・ショップ (スキン・MVP の曲)
     const tracks = mergeMvpCatalog(cat && cat.data, msite && msite.data);
     const previews = (prev && prev.data) || {};
@@ -1357,6 +1493,7 @@ function renderPlayer(sid, isMe, sub) {
     const skinBtn = (side, x, on) => isMe
       ? `<button type="button" class="inv-i ${on ? 'on' : ''}" data-side="${side}" data-skin="${esc(x.id)}"><b>${esc(x.name)}</b><span>${on ? '使用中' : '使う'}</span></button>`
       : `<div class="inv-i ${on ? 'on' : ''}"><b>${esc(x.name)}</b>${on ? '<span>使用中</span>' : ''}</div>`;
+    if (subPage !== 'shop') {
     h += shead('INVENTORY', 'インベントリ', isMe ? '持っているスキンと MVP の曲。選ぶと、ゲームに 1 分以内に反映されます (ゲーム内の !skin・!mvp でも選べます)。' : '');
     h += '<div class="inv" id="invBox">';
     if (hCat.length || zCat.length) {
@@ -1368,7 +1505,8 @@ function renderPlayer(sid, isMe, sub) {
     const ownTr = tracks.filter((t) => owned.has(t.id));
     h += `<div class="inv-g inv-wide"><div class="ld-k">MVP の曲 <span class="inv-n">ラウンド MVP になったとき、選んだ曲がサーバー全員に流れます</span>${isMe && auth.admin ? '<a class="inv-adm" href="#/admin/mvp"><i class="ti ti-settings"></i>曲の管理 (管理人)</a>' : ''}</div>${ownTr.length ? `<div class="trks" id="trks">${ownTr.map((t) => trkRow(t, 'inv')).join('')}${isMe && curMvp ? '<button type="button" class="trk-none" data-pick="">MVP の曲を外す</button>' : ''}</div>` : '<p class="hint">まだありません。ショップで買えます。</p>'}</div>`;
     h += '</div>';
-    if (isMe) {
+    }
+    if (subPage === 'shop') {
       const shopH = hCat.filter((x) => !ownH.has(x.id)), shopT = tracks.filter((t) => !owned.has(t.id));
       h += shead('SHOP', 'ショップ', 'ZE ポイントで買えます。買った物はインベントリに入り、ずっと使えます。');
       h += `<div class="shop-st ${alive ? 'ok' : 'ng'}"><i class="ti ${alive ? 'ti-circle-check' : 'ti-plug-connected-x'}"></i>${alive ? 'ゲームサーバーが動いています。買うと 1 分以内に反映されます。' : 'いまゲームサーバーが止まっているため、買えません (ポイントはサーバーが持っているため)。'}</div>`;
@@ -1379,6 +1517,10 @@ function renderPlayer(sid, isMe, sub) {
         if (shopT.length) h += `<div class="ld-k" style="margin-top:20px">MVP の曲</div><div class="trks">${shopT.map((t) => trkRow(t, 'shop')).join('')}</div>`;
         h += '</div>';
       }
+      el.innerHTML = h; bindPlayerHead(sid, shareUrl);
+      el.querySelectorAll('button.buy[data-buy]').forEach((b) => { b.onclick = () => buyItem(b.dataset.buy, b.dataset.id, sid); });
+      if ($('shopBox')) $('shopBox').addEventListener('click', (e) => { const pl = e.target.closest('[data-play]'); if (pl) playPreview(pl); });
+      return;
     }
     // 装備
     const sk = pf.skins, ch = pf.charm, wp = pf.weapons || [];
@@ -1453,7 +1595,7 @@ function buyItem(kind, id, sid) {
     let n = 0;
     const tick = () => fn('purchases', {}).then((x) => {
       const it = (x.purchases || []).find((q) => q.id === r.id);
-      if (it && it.status === 'done') { loading(false); toast(it.msg || '買いました。インベントリに入りました'); renderPlayer(sid, true); return; }
+      if (it && it.status === 'done') { loading(false); toast(it.msg || '買いました。インベントリに入りました'); renderPlayer(sid, true, 'shop'); return; }
       if (it && it.status === 'failed') { loading(false); toast('買えませんでした: ' + (it.msg || '')); renderPlayer(sid, true); return; }
       if (++n >= 30) { loading(false); toast('まだ反映されていません。少したってからマイページを開き直してください'); return; }
       setTimeout(tick, 3000);
@@ -1462,6 +1604,7 @@ function buyItem(kind, id, sid) {
   }).catch((er) => { loading(false); toast('買えませんでした: ' + er.message); });
 }
 function bindPlayerHead(sid, shareUrl) {
+  const pt = document.querySelector('.ptabs'), po = pt && pt.querySelector('.on'); if (po) pt.scrollLeft = po.offsetLeft - 60;
   if ($('shareCopy')) $('shareCopy').onclick = () => copyText(shareUrl, '共有用の URL をコピーしました');
   if ($('logoutBtn')) $('logoutBtn').onclick = logout;
 }
@@ -1481,20 +1624,21 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.q
 // ================= ルーター =================
 const route = { page: '', prev: '' };
 let ready = false;
-const PAGES = ['pgBrowse', 'pgMap', 'pgEdit', 'pgRank', 'pgPlayer'];
+const PAGES = ['pgHome', 'pgBrowse', 'pgMap', 'pgEdit', 'pgRank', 'pgPlayer'];
 function show(pg) { PAGES.forEach((p) => $(p).classList.toggle('hidden', p !== pg)); }
 function markNav() {
   document.body.dataset.page = route.page;
-  document.querySelectorAll('.gnav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === (route.page === 'map' ? 'browse' : route.page)));
+  document.querySelector('.gnav a[data-nav=me]').classList.toggle('on2', route.page === 'me' && route.sub === 'season');
+  document.querySelectorAll('.gnav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === (route.page === 'map' || route.page === 'edit' ? 'browse' : route.page === 'player' ? 'rank' : route.page === 'me' && (route.sub === 'season' || route.sub === 'shop') ? route.sub : route.page)));
 }
 function onRoute() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
   const [a, ...rest_] = h.split('/');
   const arg = rest_.join('/');
-  route.prev = route.page;
+  route.prev = route.page; route.sub = a === 'me' ? arg : '';
+  stopPreview();
   window.scrollTo(0, 0);
-  $('side').classList.remove('open');
-  if (!ready && a && a !== 'ranking') { show(a === 'add' ? 'pgEdit' : 'pgPlayer'); if (a === 'add') { route.page = 'edit'; resetForm(); } else $('pgPlayer').innerHTML = '<p class="hint">読み込み中…</p>'; return; }
+  if (!ready && a && a !== 'ranking' && a !== 'maps') { show(a === 'add' ? 'pgEdit' : 'pgPlayer'); if (a === 'add') { route.page = 'edit'; resetForm(); } else $('pgPlayer').innerHTML = '<p class="hint">読み込み中…</p>'; return; }
   if (a === 'map' && arg) { route.page = 'map'; show('pgMap'); renderMap(arg, false); }
   else if (a === 'proposal' && arg) { route.page = 'map'; show('pgMap'); renderMap(arg, true); }
   else if (a === 'add') { route.page = 'edit'; show('pgEdit'); resetForm(); }
@@ -1504,16 +1648,29 @@ function onRoute() {
   else if (a === 'player' && /^\d{17}$/.test(arg)) { route.page = 'player'; show('pgPlayer'); renderPlayer(arg, arg === auth.steamid); }
   else if (a === 'admin' && arg === 'mvp') { route.page = 'admin'; show('pgPlayer'); renderMvpAdmin(); }
   else if (a === 'applink') { route.page = 'applink'; show('pgPlayer'); renderAppLink(arg); }
-  else { route.page = 'browse'; show('pgBrowse'); renderBrowse(); }
+  else if (a === 'maps') { route.page = 'browse'; show('pgBrowse'); renderBrowse(); renderFilters(); }
+  else { route.page = 'home'; show('pgHome'); renderHome(); }
   markNav();
-  document.title = (route.page === 'admin' ? 'MVP の曲の管理' : route.page === 'me' && arg === 'titles' ? '称号' : route.page === 'me' && arg === 'season' ? 'シーズン' : ({ map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ一覧')) + ' - ZE GUIDE';
+  document.title = (route.page === 'admin' ? 'MVP の曲の管理' : route.page === 'me' && arg === 'titles' ? '称号' : route.page === 'me' && arg === 'season' ? 'シーズン' : route.page === 'me' && arg === 'shop' ? 'ショップ' : ({ home: 'CS2 Zombie Escape', map: 'マップ', edit: '追加・編集', rank: 'ランキング', me: 'マイページ', player: 'プレイヤー' }[route.page] || 'マップ図鑑')) + ' | COCO\'S SERVER';
 }
 window.addEventListener('hashchange', onRoute);
 
 // ================= イベント =================
-$('q').addEventListener('input', (e) => { st.q = e.target.value; if (route.page !== 'browse') location.hash = '#/'; else renderBrowse(); });
+setupSearch($('q'), $('qSug'));
+setupSearch($('qh'), $('qhSug'));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+  e.preventDefault(); (route.page === 'browse' ? $('qh') : $('q')).focus();
+});
+$('lbMain').onclick = (e) => { if (e.target.closest('[data-login]')) login(); };
+$('lbSide').onclick = (e) => { const pl = e.target.closest('[data-play]'); if (pl) playPreview(pl); };
+$('homeBody').onclick = (e) => {
+  const f = e.target.closest('[data-fav]');
+  if (f) { e.preventDefault(); toggleFav(f.dataset.fav); renderHome(); return; }
+  if (e.target.closest('a')) return;
+  const card = e.target.closest('.card'); if (card) location.hash = '#/map/' + encodeURIComponent(card.dataset.id);
+};
 $('loginBtn').onclick = login;
-$('filterToggle').onclick = () => $('side').classList.toggle('open');
 $('adminBtn').onclick = () => { renderAdmin(); openModal('adminModal'); loadAll().then(renderAdmin); };
 $('adminReload').onclick = () => loadAll().then(renderAdmin);
 $('adminMvp').onclick = () => closeModal('adminModal');
@@ -1523,23 +1680,17 @@ $('adminList').onclick = (e) => {
   if (t.dataset.ap) approvePending(t.dataset.ap); else if (t.dataset.rj) rejectPending(t.dataset.rj);
   else if (t.dataset.pap) approveProposal(t.dataset.pap); else if (t.dataset.prj) rejectProposal(t.dataset.prj);
 };
-$('fDiffList').onchange = (e) => { const k = e.target.dataset.d; if (!k) return; e.target.checked ? st.diffs.add(k) : st.diffs.delete(k); onFilterChange(); };
-$('fCatList').onchange = (e) => { const k = e.target.dataset.c; if (!k) return; e.target.checked ? st.cats.add(k) : st.cats.delete(k); onFilterChange(); };
-$('clrDiff').onclick = () => { st.diffs.clear(); onFilterChange(); };
-$('clrCat').onclick = () => { st.cats.clear(); onFilterChange(); };
+const clearFilters = () => { st.diffs.clear(); st.cats.clear(); st.favOnly = false; st.q = ''; $('q').value = ''; $('qh').value = ''; onFilterChange(); };
+const flip = (set, k) => { if (!set.delete(k)) set.add(k); onFilterChange(); };
+$('fDiffList').onclick = (e) => { const b = e.target.closest('[data-d]'); if (b) flip(st.diffs, b.dataset.d); };
+$('fCatList').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) flip(st.cats, b.dataset.c); };
+$('clrAll').onclick = clearFilters;
 $('tileFav').onclick = () => { st.favOnly = !st.favOnly; onFilterChange(); };
-document.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { st.sort = b.dataset.sort; onFilterChange(); }; });
-$('activeChips').onclick = (e) => {
-  const b = e.target.closest('.chip'); if (!b) return;
-  if (b.dataset.rmd) st.diffs.delete(b.dataset.rmd); if (b.dataset.rmc) st.cats.delete(b.dataset.rmc); if (b.dataset.rmf) st.favOnly = false;
-  onFilterChange();
-};
+$('sortSel').onchange = (e) => { st.sort = e.target.value; onFilterChange(); };
 $('mapGrid').onclick = (e) => {
-  if (e.target.closest('[data-clearall]')) { st.diffs.clear(); st.cats.clear(); st.favOnly = false; st.q = ''; $('q').value = ''; onFilterChange(); return; }
+  if (e.target.closest('[data-clearall]')) { clearFilters(); return; }
   const f = e.target.closest('[data-fav]');
   if (f) { e.stopPropagation(); toggleFav(f.dataset.fav); renderBrowse(); return; }
-  const c = e.target.closest('[data-cat]');
-  if (c) { e.stopPropagation(); st.cats = new Set([c.dataset.cat]); onFilterChange(); return; }
   if (e.target.closest('a')) return;
   const card = e.target.closest('.card'); if (card) location.hash = '#/map/' + encodeURIComponent(card.dataset.id);
 };
@@ -1575,7 +1726,7 @@ $('ceSave').onclick = () => {
 takeTokenFromHash();
 renderFilters();
 onRoute();
-Promise.all([loadAll(), takeSteamReturn().then(loadMe)]).then(() => { ready = true; renderFilters(); if (route.page !== 'edit') onRoute(); else if (!editId) $('btnSave').textContent = auth.admin ? '保存して公開' : '追加を申請'; });
+Promise.all([loadAll(), takeSteamReturn().then(loadMe)]).then(() => { ready = true; renderFilters(); loadWsImages(); if (route.page !== 'edit') onRoute(); else if (!editId) $('btnSave').textContent = auth.admin ? '保存して公開' : '追加を申請'; });
 
 // ---- 横に流れるタブ: スクロールバーを出さず、続きがある側の端をぼかす。マウスのホイールでも横に動く
 const HSCROLL = '.tabs,.stage-tabs,.sp-tabs,.sp-thumbs,.lnav-in';
@@ -1598,3 +1749,12 @@ document.addEventListener('wheel', (e) => {
   if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max - 1)) return;
   e.preventDefault(); el.scrollLeft += e.deltaY;
 }, { passive: false });
+
+// ---- マップのページ: 今読んでいる所を、上のメニューで光らせる
+document.addEventListener('scroll', () => {
+  if (route.page !== 'map') return;
+  const bs = Array.from(document.querySelectorAll('#pgMap .lnav button[data-jump]')); if (!bs.length) return;
+  let on = bs[0];
+  bs.forEach((b) => { const t = $(b.dataset.jump); if (t && t.getBoundingClientRect().top < 160) on = b; });
+  bs.forEach((b) => b.classList.toggle('on', b === on));
+}, { passive: true });

@@ -1,6 +1,6 @@
-# ZE GUIDE
+# COCO'S SERVER
 
-CS2 Zombie Escape (ZE) のマップ攻略データベース。
+CS2 Zombie Escape (ZE) サーバー「COCO'S SERVER」のサイト (旧 ZE GUIDE)。
 
 - マップ一覧 (難易度・カテゴリで絞り込み)、マップ詳細 (ステージ / アイテム / Tips / BGM)
 - Steam でログイン → マイページ (遊んだ時間・勝ち数・称号・クレジット)、称号の付け替え

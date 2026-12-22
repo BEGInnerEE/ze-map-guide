@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ZE GUIDE - CS2 Zombie Escape マップ攻略データベース</title>
-<meta name="description" content="CS2 Zombie Escape (ZE) マップの攻略データベース。ステージ・アイテム・Tips・BGM、サーバーの戦績と難易度別ランキング。">
+<title>COCO'S SERVER | CS2 Zombie Escape</title>
+<meta name="description" content="CS2 Zombie Escape サーバー「COCO'S SERVER」の公式サイト。今遊んでいるマップ、シーズンとお題、ランキング、ショップ、マップの攻略。">
 <link rel="canonical" href="https://beginneree.github.io/ze-map-guide/">
-<meta name="keywords" content="CS2,Zombie Escape,ZE,ゾンビエスケープ,マップ攻略,ZE GUIDE,ze_atos,ze_ffxii,ze_evernight">
+<meta name="keywords" content="COCO'S SERVER,CS2,Zombie Escape,ZE,ゾンビエスケープ,マップ攻略,ZE GUIDE,ze_atos,ze_ffxii,ze_evernight">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://beginneree.github.io/ze-map-guide/">
-<meta property="og:title" content="ZE GUIDE - CS2 Zombie Escape マップ攻略DB">
-<meta property="og:description" content="CS2 Zombie Escape マップの攻略データベースと、プレイヤーの戦績・ランキング。">
+<meta property="og:title" content="COCO'S SERVER | CS2 Zombie Escape">
+<meta property="og:description" content="今遊んでいるマップ、シーズンとお題、ランキング、ショップ、マップの攻略。">
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,58 +18,67 @@
 <link href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261222a">
 </head>
 <body>
 <div class="loading" id="loading"></div>
 
-<header class="top">
-  <a class="brand" href="#/" aria-label="ZE GUIDE トップ">ZE GUIDE</a>
+<header class="rail">
+  <a class="logo" href="#/">COCO'S<br>SERVER</a>
   <nav class="gnav" aria-label="サイト">
-    <a href="#/" data-nav="browse">マップ</a>
-    <a href="#/ranking" data-nav="rank">ランキング</a>
-    <a href="#/me" data-nav="me">マイページ</a>
+    <a href="#/" data-nav="home"><i class="ti ti-home" aria-hidden="true"></i>ロビー</a>
+    <a href="#/me" data-nav="me"><i class="ti ti-user" aria-hidden="true"></i>マイページ</a>
+    <a href="#/me/season" data-nav="season" class="pc"><i class="ti ti-calendar" aria-hidden="true"></i>シーズン</a>
+    <a href="#/me/shop" data-nav="shop"><i class="ti ti-shopping-bag" aria-hidden="true"></i>ショップ</a>
+    <a href="#/ranking" data-nav="rank"><i class="ti ti-trophy" aria-hidden="true"></i>ランキング</a>
+    <a href="#/maps" data-nav="browse"><i class="ti ti-map" aria-hidden="true"></i>マップ図鑑</a>
   </nav>
-  <label class="search">
+  <div class="search rsearch" role="search">
     <i class="ti ti-search" aria-hidden="true"></i>
     <input id="q" type="search" placeholder="マップを検索" aria-label="マップを検索" autocomplete="off">
-  </label>
-  <button class="hbtn filter-toggle" id="filterToggle" type="button" aria-label="絞り込み"><i class="ti ti-adjustments-horizontal" aria-hidden="true"></i><span>絞り込み</span></button>
-  <a class="hbtn" href="#/add" id="addLink"><i class="ti ti-plus" aria-hidden="true"></i><span class="lbl">マップを追加</span></a>
-  <button class="hbtn hidden" id="adminBtn" type="button"><i class="ti ti-shield-check" aria-hidden="true"></i><span class="lbl">承認待ち</span></button>
-  <button class="cta" id="loginBtn" type="button"><i class="ti ti-brand-steam" aria-hidden="true"></i><span class="lbl">Steam でログイン</span></button>
-  <a class="me-btn hidden" id="meBtn" href="#/me"><img id="meAv" alt=""><span id="meName"></span></a>
+    <div class="sug hidden" id="qSug"></div>
+  </div>
+  <div class="ruser">
+    <button class="hbtn hidden" id="adminBtn" type="button"><i class="ti ti-shield-check" aria-hidden="true"></i><span>承認待ち</span></button>
+    <button class="rlogin" id="loginBtn" type="button"><i class="ti ti-brand-steam" aria-hidden="true"></i><span>Steam でログイン</span></button>
+    <a class="me-btn hidden" id="meBtn" href="#/me"><img id="meAv" alt=""><span id="meName"></span></a>
+  </div>
 </header>
 
 <div class="wrap">
-  <aside class="side" id="side">
-    <div class="fgroup">
-      <h3>難易度 <button type="button" id="clrDiff">解除</button></h3>
-      <div id="fDiffList"></div>
-    </div>
-    <div class="fgroup">
-      <h3>カテゴリ <button type="button" id="clrCat">解除</button></h3>
-      <div id="fCatList"></div>
-    </div>
-  </aside>
 
   <main class="main" id="main">
+    <!-- トップ -->
+    <section id="pgHome">
+      <div class="lobby">
+        <div class="lb-bg" id="lbBg"><img src="lobby.jpg" alt=""><span class="lb-cr">背景: ze_evernight</span></div>
+        <div class="lb-c" id="lbMain"></div>
+        <div class="lb-r" id="lbSide"></div>
+      </div>
+      <div class="home" id="homeBody"></div>
+    </section>
+
     <!-- 一覧 -->
-    <section id="pgBrowse">
-      <div class="phead">
-        <h1 class="disp" id="browseTitle">MAPS</h1>
-        <p class="phead-ja"><span id="browseTitleJa">マップ一覧</span><span class="cnt" id="browseCnt"></span></p>
+    <section id="pgBrowse" class="hidden">
+      <div class="lhead">
+        <h1>マップ図鑑</h1>
+        <span class="cnt" id="browseCnt"></span>
+        <a class="btn" href="#/add" id="addLink"><i class="ti ti-plus" aria-hidden="true"></i>マップを追加</a>
       </div>
-      <div class="bar">
-        <div class="seg" role="group" aria-label="並び順">
-          <button type="button" data-sort="new" class="on">新しい順</button>
-          <button type="button" data-sort="name">名前順</button>
-          <button type="button" data-sort="diff">難しい順</button>
+      <div class="search psearch" role="search">
+        <i class="ti ti-search" aria-hidden="true"></i>
+        <input id="qh" type="search" placeholder="マップ名・元ネタで検索" aria-label="マップを検索" autocomplete="off">
+        <div class="sug hidden" id="qhSug"></div>
+      </div>
+      <div class="filters">
+        <div class="fl"><span class="fl-k">難易度</span><div class="fl-v" id="fDiffList"></div></div>
+        <div class="fl"><span class="fl-k">種類</span><div class="fl-v" id="fCatList"></div></div>
+        <div class="fl fl-end">
+          <button class="favtog" type="button" id="tileFav" aria-pressed="false"><i class="ti ti-star" aria-hidden="true"></i>お気に入りだけ</button>
+          <button class="favtog hidden" type="button" id="clrAll">絞り込みを解除</button>
+          <label class="sortsel">並び順<select id="sortSel"><option value="guide">攻略が多い順</option><option value="new">新しい順</option><option value="name">名前順</option><option value="diff">難しい順</option></select></label>
         </div>
-        <span class="sp"></span>
-        <button class="favtog" type="button" id="tileFav" aria-pressed="false"><i class="ti ti-star" aria-hidden="true"></i>お気に入りだけ</button>
       </div>
-      <div class="chips" id="activeChips"></div>
       <div class="grid" id="mapGrid"></div>
     </section>
 
@@ -79,7 +88,7 @@
     <!-- 追加 / 編集 -->
     <section id="pgEdit" class="hidden">
       <button class="back" type="button" onclick="history.back()"><i class="ti ti-arrow-left" aria-hidden="true"></i>戻る</button>
-      <div class="phead"><h1 class="disp" id="editDisp">ENTRY</h1><p class="phead-ja" id="editTitle">マップを追加</p></div>
+      <div class="lhead"><h1 id="editTitle">マップを追加</h1><span id="editDisp" class="hidden"></span></div>
       <div class="panel">
         <div class="ebanner hidden" id="editBanner"></div>
                 <div class="form">
@@ -132,7 +141,7 @@
 
     <!-- ランキング -->
     <section id="pgRank" class="hidden">
-      <div class="phead"><h1 class="disp">RANKING</h1><p class="phead-ja">勝率ランキング</p></div>
+      <div class="lhead"><h1>勝率ランキング</h1></div>
       <div class="tabs" id="rankTabs"></div>
       <div class="panel tbl-wrap" id="rankBody"></div>
       <p class="note">勝率は、人間のまま最後まで生き残ったラウンドの割合です。<span id="rankMin"></span> ラウンド以上遊んだプレイヤーを載せています。対象は記録しているサーバーでのプレイだけです。</p>
@@ -143,11 +152,8 @@
   </main>
 </div>
 <footer class="foot">
-  <div class="foot-in">
-    <a class="brand" href="#/">ZE GUIDE</a>
-    <p>Counter-Strike 2 Zombie Escape のマップ攻略データベース。運営: BEGInner_DAYO</p>
-    <p class="foot-legal">当サイトは有志による非公式のファンサイトです。Counter-Strike は Valve Corporation の商標です。</p>
-  </div>
+  <p>COCO'S SERVER は、CS2 Zombie Escape のコミュニティサーバーです。運営: BEGInner_DAYO</p>
+  <p class="foot-legal">有志による非公式のサイトです。Counter-Strike は Valve Corporation の商標です。</p>
 </footer>
 
 <!-- 管理 -->
@@ -203,7 +209,8 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="config.js"></script>
-<script src="app.js"></script>
+<script src="config.js?v=20261222a"></script>
+<script src="wsids.js?v=20261222a"></script>
+<script src="app.js?v=20261222a"></script>
 </body>
 </html>

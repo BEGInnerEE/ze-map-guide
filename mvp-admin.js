@@ -152,12 +152,12 @@
     return fn('mvpAdmin', {}).then((d) => {
       data = d;
       const tr = d.tracks || [];
-      el.innerHTML = `<div class="phead"><h1 class="disp">MVP</h1><p class="phead-ja">MVP の曲の管理</p></div>
+      el.innerHTML = `<div class="lhead"><h1>MVP の曲の管理</h1></div>
         <p class="hint ma-lead">管理人だけに見えるページです。曲名・アーティスト・値段は、保存するとサイトはすぐ、ゲームには 30 秒ほどで反映されます。新しい曲と画像は、ゲームの HUD (ワークショップ) に入れてからゲームで使われます。</p>
         ${flowHtml(d)}
-        <h2 class="shead"><span class="en">TRACKS</span><span class="ja">曲の一覧</span><span class="sub">${tr.length} 曲</span></h2>
+        <h2 class="shead"><span class="ja">曲の一覧</span><span class="sub">${tr.length} 曲</span></h2>
         <div class="ma-list" id="maList">${tr.map(rowHtml).join('') || '<p class="hint">まだゲームサーバーから曲の一覧が届いていません。</p>'}</div>
-        <h2 class="shead"><span class="en">ADD</span><span class="ja">曲を追加</span><span class="sub">音量を -20 LUFS にそろえて、始まり 0.02 秒・終わり 1 秒のフェードを付けます</span></h2>
+        <h2 class="shead"><span class="ja">曲を追加</span><span class="sub">音量を -20 LUFS にそろえて、始まり 0.02 秒・終わり 1 秒のフェードを付けます</span></h2>
         ${addHtml()}`;
       bind();
     }).catch((e) => { el.innerHTML = `<div class="empty-box" style="margin-top:32px"><b>読み込めませんでした</b>${esc(e.message)}</div>`; });
