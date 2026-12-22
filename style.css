@@ -1168,3 +1168,26 @@ html{scroll-padding-top:72px}
 .pn .vol{display:flex;margin-top:12px}
 .pn .vol input{flex:1;width:auto}
 @media (max-width:900px){.sg-ct .vol input{width:84px}.sg-ct .vol{order:3}.sg-ct .sg-ac{order:4;width:auto;margin-left:auto}}
+
+/* 武器スキン (ショップ・インベントリ) */
+.wsk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 24px;margin-top:18px}
+.wsk-i{min-width:0}
+.wsk-p{aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;border-radius:var(--r2);background:radial-gradient(ellipse 62% 58% at 50% 52%,#3a3950 0,#1d1d2b 58%,var(--deck) 100%)}
+.wsk-p img{width:88%;height:auto;filter:drop-shadow(0 18px 18px #0009);transition:transform .2s}
+.wsk-p>i{font-size:48px;color:var(--mist)}
+.wsk-i:hover .wsk-p img{transform:translateY(-4px)}
+.wsk-i.on .wsk-p{outline:3px solid var(--gold);outline-offset:3px}
+.wsk-t{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-top:14px}
+.wsk-t h3{font-size:18px;line-height:1.4}
+.wsk-t p{font-size:13px;color:var(--mist)}
+.wsk-a{flex:none;display:flex;align-items:center;gap:14px;min-height:40px}
+.wsk-pr{font:700 20px var(--disp)}
+.wsk-s{font-size:13px;color:var(--mist)}
+.wsk-on{display:inline-flex;align-items:center;gap:5px;font-size:14px;font-weight:700;color:var(--gold)}
+.btn.busy{opacity:.6}
+.inv-w{width:200px}
+.inv-w img{width:100%;height:auto;margin-bottom:4px}
+.buybox .art:has(img[src*="wskin"]){background:radial-gradient(ellipse at center,#3a3950,var(--deck))}
+.buybox .art img[src*="wskin"]{object-fit:contain}
+@media (max-width:760px){.wsk{grid-template-columns:1fr;gap:28px}.wsk-t{flex-wrap:wrap;gap:8px 16px}.inv-w{width:calc(50% - 4px);min-width:0}}
+@media (prefers-reduced-motion:reduce){.wsk-p img{transition:none}.wsk-i:hover .wsk-p img{transform:none}}

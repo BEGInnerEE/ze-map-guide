@@ -1340,13 +1340,15 @@ function renderPlayer(sid, isMe, sub) {
   const el = $('pgPlayer');
   stopPreview();
   if (isMe && !auth.steamid) {
-    const t = { season: ['シーズン', 'ログインすると、シーズンパスのランクとごほうび、デイリーとウィークリーのお題の進み具合が出ます。'], shop: ['ショップ', 'ZE ポイントで、スキンと MVP の曲を買えます。ポイントはサーバーで遊ぶとたまります。'] }[sub]
+    const t = { season: ['シーズン', 'ログインすると、シーズンパスのランクとごほうび、デイリーとウィークリーのお題の進み具合が出ます。'], shop: ['ショップ', 'ZE ポイントで、武器スキンと MVP の曲を買えます。ポイントはサーバーで遊ぶとたまります。'] }[sub]
       || ['マイページ', 'ログインすると、レベル、ZE ポイント、スキンと MVP の曲、最近遊んだマップの記録が出ます。'];
     el.innerHTML = `<div class="lhead"><h1>${t[0]}</h1></div><p class="hint" style="max-width:60ch;margin-bottom:24px">${t[1]}</p><button class="btn acc" type="button" id="loginBtn2"><i class="ti ti-brand-steam"></i>Steam でログイン</button><div id="outShop"></div>`;
     $('loginBtn2').onclick = login;
-    if (sub === 'shop') loadSongs().then((l) => {
-      if (!$('outShop') || !l.length) return;
-      $('outShop').innerHTML = '<h2 class="subh" style="margin-top:44px">MVP の曲</h2><div id="songs"></div>';
+    if (sub === 'shop') Promise.all([loadSongs(), rest('site_kv?select=data&key=eq.skins').catch(() => [])]).then(([l, k]) => {
+      if (!$('outShop')) return;
+      const w = wepShelf(wepList((((k && k[0] && k[0].data) || {}).human || []).filter((x) => x && x.id)), {});
+      $('outShop').innerHTML = w + (l.length ? '<h2 class="subh" style="margin-top:44px">MVP の曲</h2><div id="songs"></div>' : '');
+      if (!l.length) return;
       songBox($('songs'), l.slice().reverse(), { who: 'あなたの名前', map: liveSrv && liveSrv.map, act: (x) => priceHtml(x), tag: (x) => `<span class="jk-p">${x.price > 0 ? Number(x.price).toLocaleString() + ' pt' : '無料'}</span>` });
     });
     return;
@@ -1475,9 +1477,10 @@ function renderPlayer(sid, isMe, sub) {
     // サイトで選んだ曲・スキン (player_prefs) が、ゲームから届いた記録より新しければ、そちらを今の物として見せる
     const newer = (at) => !!at && (!prow || !prow.updated_at || new Date(at) > new Date(prow.updated_at));
     const curMvp = pref && newer(pref.mvp_at) ? (pref.sel_mvp || '') : ((pf.mvp && pf.mvp.sel) || '');
-    const sCat = (skc && skc.data) || {}, hCat = (sCat.human || []).filter((x) => x && x.id), zCat = (sCat.zombie || []).filter((x) => x && x.id);
+    const sCat = (skc && skc.data) || {}, sHum = (sCat.human || []).filter((x) => x && x.id), hCat = sHum.filter((x) => !/^wep:/.test(x.id)), zCat = (sCat.zombie || []).filter((x) => x && x.id);
     const inv = pf.inv || null;
     const ownH = new Set(((inv && inv.human) || []).concat(hCat.filter((x) => !(x.price > 0) || x.def).map((x) => x.id)));
+    const wCat = wepList(sHum), curW = (inv && inv.wep) || {};
     const skinNew = pref && newer(pref.skin_at);
     const curH = skinNew && pref.sel_human ? pref.sel_human : ((inv && inv.h) || (hCat.find((x) => x.def) || {}).id || '');
     const curZ = skinNew ? (pref.sel_zombie || '') : ((inv && inv.z) || '');
@@ -1529,15 +1532,20 @@ function renderPlayer(sid, isMe, sub) {
     h += `<div class="inv-g inv-wide"><div class="ld-k">MVP の曲 <span class="inv-n">ラウンド MVP になったとき、選んだ曲がサーバー全員に流れます</span>${isMe && auth.admin ? '<a class="inv-adm" href="#/admin/mvp"><i class="ti ti-settings"></i>曲の管理 (管理人)</a>' : ''}</div>${ownTr.length ? '<div id="songs"></div>' : '<p class="hint">まだありません。<a class="tl" href="#/me/shop">ショップ</a>で買えます。</p>'}</div>`;
     h += '</div>';
     }
+    if (subPage !== 'shop' && isMe && wCat.some((x) => ownH.has(x.id))) h = h.replace(/<\/div>$/, '') + wepInv(wCat.filter((x) => ownH.has(x.id)), curW, alive) + '</div>';
     if (subPage === 'shop') {
       const shopH = hCat.filter((x) => !ownH.has(x.id)), notYet = tracks.filter((t) => !owned.has(t.id)).reverse(), got = justGot; justGot = '';
       if (!alive) h += '<div class="shop-st ng"><i class="ti ti-plug-connected-x"></i>いまゲームサーバーが止まっているため、買えません。試聴はできます。</div>';
+      const wep = wepShelf(wCat, { ownH, curW, credits, alive });
+      if (!got) h += wep;   // 曲を買った直後だけ、曲を先に見せる
       if (tracks.length) h += `<h2 class="shead">${got ? '<span class="ja">手に入れました！</span>' : '<span class="ja">MVP の曲</span>'}<span class="sub">${got ? '「この曲にする」を押すと、次に MVP を取ったときに流れます。' : 'ラウンドで MVP を取ると、選んだ曲がサーバーの全員に流れます。ジャケットを押すと、そのときの画面で試せます。'}</span></h2><div id="songs" class="${got ? 'got' : ''}"></div>`;
+      if (got) h += wep;
       if (shopH.length) h += shead('', '人間のスキン') + `<div class="shop-g">${shopH.map((x) => `<div class="shop-i"><b>${esc(x.name)}</b><span class="trk-price">${Number(x.price || 0).toLocaleString()} pt</span><button type="button" class="btn sm buy" data-buy="${esc(x.id)}" ${alive && credits >= x.price ? '' : 'disabled'}>${credits >= x.price ? '買う' : 'あと ' + (x.price - credits).toLocaleString() + ' pt'}</button></div>`).join('')}</div>`;
-      if (!tracks.length && !shopH.length) h += '<div class="empty-box">いま売っている物はありません。</div>';
+      if (!tracks.length && !shopH.length && !wCat.length) h += '<div class="empty-box">いま売っている物はありません。</div>';
       el.innerHTML = h; bindPlayerHead(sid, shareUrl);
       bindSongs(notYet.concat(tracks.filter((t) => owned.has(t.id))), { start: got, autoplay: !!got });
       el.querySelectorAll('button.buy[data-buy]').forEach((b) => { b.onclick = () => buyItem('skin', shopH.find((x) => x.id === b.dataset.buy), sid, credits); });
+      bindWep(el, wCat, sid, credits, 'shop');
       return;
     }
     // 装備
@@ -1565,6 +1573,7 @@ function renderPlayer(sid, isMe, sub) {
     h += `<div class="brk">${DIFFS.filter((d) => !d.legacy).map((d) => brk(d.l, d.c, dget(d.k))).join('')}</div>`;
     h += `<div class="brk" style="margin-top:24px">${CATS.map((c) => brk(c.k, '', cget(c.k))).join('')}</div>`;
     el.innerHTML = h;
+    if (isMe) bindWep(el, wCat, sid, credits, '');
     bindPlayerHead(sid, shareUrl);
     if (isMe && $('invBox')) $('invBox').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-skin]'); if (!b || b.classList.contains('on')) return;
@@ -1665,6 +1674,49 @@ function askBuy(it, credits) {
     m.onclick = (e) => { if (e.target === m || e.target.closest('[data-n]')) end(false); else if (e.target.closest('[data-y]')) end(true); };
     document.addEventListener('keydown', key, true); document.body.appendChild(m); m.querySelector('[data-y]').focus();
   });
+}
+// ───── 武器スキン ─────
+// ゲームサーバーは、人間のスキンと同じ一覧に「wep:武器:id」の形で送ってくる。まだ届いていないときは、この一覧を「準備中」で見せる
+const WEP = { master: ['ナイフ', '振る・刺すの動きも変わる大型ナイフ'], infinity: ['デュアルベレッタ', '赤と金の二丁拳銃'], dualmp7: ['MP7', 'MP7 を両手に持つ'], miump7: ['MP7', '薔薇の柄のデュアル MP7'] };
+const WEP_SOON = [['weapon_knife', 'master', 'マスターコンバット'], ['weapon_elite', 'infinity', 'インフィニティ'], ['weapon_mp7', 'dualmp7', 'デュアル MP7'], ['weapon_mp7', 'miump7', 'デュアル MP7 Miu']];
+function wepList(human) {
+  const l = human.filter((x) => /^wep:[^:]+:[^:]+$/.test(x.id)).map((x) => { const [, w, k] = x.id.split(':'); return { id: x.id, w, k, name: x.name, price: Number(x.price) || 0 }; });
+  return l.length ? l : WEP_SOON.map(([w, k, name]) => ({ id: 'wep:' + w + ':' + k, w, k, name, price: 0, soon: true }));
+}
+const wepImg = (x) => (WEP[x.k] ? `<img src="img/wskin/${esc(x.k)}.webp" alt="" loading="lazy" width="960" height="540">` : '<i class="ti ti-sword"></i>');
+const wepKind = (x) => (WEP[x.k] ? WEP[x.k][0] : gunName(x.w));
+const pt = (n) => Number(n || 0).toLocaleString() + ' pt';
+function wepShelf(list, o) {
+  if (!list.length) return '';
+  return `<h2 class="shead"><span class="ja">武器スキン</span><span class="sub">見た目・動き・音だけが変わります。強さは元の武器と同じです。</span></h2><div class="wsk">${list.map((x) => {
+    const own = o.ownH && o.ownH.has(x.id), on = own && o.curW[x.w] === x.k, short = x.price - (o.credits || 0);
+    const act = x.soon ? '<span class="wsk-s">準備中</span>' : !o.ownH ? '' : on ? '<span class="wsk-on"><i class="ti ti-check"></i>付けている</span>' + wepBtn(x, '', '外す', o.alive)
+      : own ? wepBtn(x, x.k, '付ける', o.alive) : short > 0 ? `<span class="wsk-s">あと ${pt(short)}</span>` : `<button type="button" class="btn acc" data-wbuy="${esc(x.id)}" ${o.alive ? '' : 'disabled'}>買う</button>`;
+    return `<article class="wsk-i ${on ? 'on' : ''}"><div class="wsk-p">${wepImg(x)}</div><div class="wsk-t"><div><h3>${esc(x.name)}</h3><p>${esc(wepKind(x))}に付く${WEP[x.k] ? '。' + esc(WEP[x.k][1]) : ''}</p></div><div class="wsk-a">${x.soon || own ? '' : `<b class="wsk-pr">${x.price > 0 ? pt(x.price) : '無料'}</b>`}${act}</div></div></article>`;
+  }).join('')}</div>`;
+}
+const wepBtn = (x, k, label, alive) => `<button type="button" class="btn ${k ? 'acc' : ''}" data-wear="${esc(k)}" data-w="${esc(x.w)}" data-n="${esc(x.name)}" ${alive ? '' : 'disabled title="ゲームサーバーが動いているときに変えられます"'}>${label}</button>`;
+const wepInv = (list, cur, alive) => `<div class="inv-g inv-wide"><div class="ld-k">武器スキン</div><div class="inv-list">${list.map((x) => { const on = cur[x.w] === x.k; return `<button type="button" class="inv-i inv-w ${on ? 'on' : ''}" data-wear="${on ? '' : esc(x.k)}" data-w="${esc(x.w)}" data-n="${esc(x.name)}" ${alive ? '' : 'disabled'}>${wepImg(x)}<b>${esc(x.name)}</b><span>${esc(wepKind(x))}・${on ? '付けている (押すと外す)' : '付ける'}</span></button>`; }).join('')}</div>${alive ? '' : '<p class="hint">ゲームサーバーが動いているときに変えられます。</p>'}</div>`;
+function bindWep(el, list, sid, credits, page) {
+  el.querySelectorAll('[data-wbuy]').forEach((b) => { b.onclick = () => { const x = list.find((q) => q.id === b.dataset.wbuy); buyItem('skin', Object.assign({ image: x && WEP[x.k] ? new URL('img/wskin/' + x.k + '.webp', location.href.split('#')[0]).href : '' }, x), sid, credits); }; });
+  el.querySelectorAll('[data-wear]').forEach((b) => { b.onclick = () => {
+    const k = b.dataset.wear, all = el.querySelectorAll('[data-wear]');
+    all.forEach((q) => { q.disabled = true; }); b.classList.add('busy');
+    const back = (m) => { toast(m); if (route.page === 'me' && b.isConnected) renderPlayer(sid, true, page); };
+    toast((k ? `「${b.dataset.n}」を付けています` : `「${b.dataset.n}」を外しています`) + '。ゲームに届くまで 30 秒ほどかかります');
+    fetch(SB_URL + '/functions/v1/zewep', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'wear', token: auth.token, weapon: b.dataset.w, id: k }) })
+      .then((r) => r.json().catch(() => ({})).then((j) => { if (!r.ok || j.error) throw new Error(j.error || 'HTTP ' + r.status); return j; }))
+      .then((r) => {
+        let n = 0;
+        const next = () => { if (++n >= 30) back('まだ反映されていません。少したってから、このページを開き直してください'); else setTimeout(tick, 3000); };
+        const tick = () => fn('purchases', {}).then((x) => {
+          const it = (x.purchases || []).find((q) => q.id === r.id);
+          if (it && it.status === 'done') setTimeout(() => back(it.msg || '変えました'), 1500);   // ゲームから新しい記録が届くのを少し待つ
+          else if (it && it.status === 'failed') back('変えられませんでした: ' + (it.msg || '')); else next();
+        }).catch(next);
+        setTimeout(tick, 3000);
+      }).catch((er) => back('変えられませんでした: ' + er.message));
+  }; });
 }
 async function buyItem(kind, it, sid, credits) {
   const id = it.id;
