@@ -365,7 +365,7 @@ function renderHome() {
   if (dl) r += pn('今日のお題', '#/me/season', 'すべて', `<ul class="qs">${dl.map((q) => `<li class="${q.done ? 'done' : ''}">${esc(q.n)}<b>${q.done ? '達成' : Math.floor(Math.min(1, (q.p || 0) / Math.max(1, q.g)) * 100) + '%'}</b></li>`).join('')}</ul>`);
   const top = (players || []).map((p) => Object.assign({ p }, rw(p, 'all'))).filter((x) => x.r >= RANK_MIN).sort((a, b) => pct(b.w, b.r) - pct(a.w, a.r) || b.w - a.w).slice(0, 5);
   if (top.length) r += pn('勝率ランキング', '#/ranking', 'すべて', '<ol class="rk">' + top.map((x, i) => `<li><a href="#/player/${esc(x.p.steamid)}"><i>${i + 1}</i>${avatarHtml(x.p)}<span class="nm">${esc(x.p.name || x.p.steamid)}</span><b>${pct(x.w, x.r)}%</b></a></li>`).join('') + '</ol>');
-  if (songs.length) r += pn('MVP の曲', '#/me/shop', 'ショップ', `<div class="lj">${songs.slice(-3).reverse().map((t) => `<button type="button" class="jk" data-lob="${esc(t.id)}" aria-label="${esc(t.name)} を MVP の画面で試す">${artHtml(t)}<b>${esc(t.name)}</b></button>`).join('')}</div>`);
+  if (songs.length) r += pn('MVP の曲', '#/me/shop', 'ショップ', `<div class="lj">${songs.slice(-3).reverse().map((t) => `<button type="button" class="jk" data-lob="${esc(t.id)}" aria-label="${esc(t.name)} を MVP の画面で試す">${artHtml(t)}<b>${esc(t.name)}</b></button>`).join('')}</div>${volHtml()}`);
   if (!mvpAudio) $('lbSide').innerHTML = r;   // 試聴の間は書き直さない (再生中の表示が消えるため)
 
   const sec = (t, href, more, body) => `<section class="hsec"><div class="hsec-h"><h2>${t}</h2>${href ? `<a href="${href}">${more}</a>` : ''}</div>${body}</section>`;
@@ -1592,11 +1592,27 @@ function peaksOf(url) {
 }
 const waveHtml = () => '<span class="wv" aria-hidden="true">' + '<i></i>'.repeat(WAVE_N) + '</span>';
 function setWave(box, pk) { box.querySelectorAll('.wv i').forEach((x, i) => { x.style.setProperty('--h', pk ? Math.max(0.06, pk[i]).toFixed(3) : 0.08); }); }
+// 試聴の音量 (0〜100)。このブラウザに覚える。耳の感じ方に合わせて、小さい側を細かく変えられるようにする
+let pvVol = Math.min(100, Math.max(0, Number(lsGet('zg_vol', 70)) || 0)), pvLast = pvVol || 70;
+const pvGain = () => (pvVol / 100) ** 2;
+// iPhone / iPad はサイトから音量を変えられない (本体のボタンだけ) ので、つまみを出さない
+const canVol = (() => { try { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; } catch (e) { return false; } })();
+const volIcon = () => (pvVol === 0 ? 'ti-volume-off' : pvVol < 50 ? 'ti-volume-2' : 'ti-volume');
+const volHtml = () => (canVol ? `<span class="vol"><button type="button" data-mute aria-label="試聴の音を消す、戻す"><i class="ti ${volIcon()}"></i></button><input type="range" min="0" max="100" step="1" value="${pvVol}" style="--v:${pvVol}%" aria-label="試聴の音量"></span>` : '');
+function setPvVol(v) {
+  pvVol = Math.min(100, Math.max(0, Math.round(v))); if (pvVol > 0) pvLast = pvVol;
+  lsSet('zg_vol', pvVol);
+  if (mvpAudio) mvpAudio.volume = pvGain();
+  document.querySelectorAll('.vol').forEach((x) => { const r = x.querySelector('input'); if (Number(r.value) !== pvVol) r.value = pvVol; r.style.setProperty('--v', pvVol + '%'); x.querySelector('i').className = 'ti ' + volIcon(); });
+  document.dispatchEvent(new Event('pvvol'));
+}
+document.addEventListener('input', (e) => { if (e.target.matches && e.target.matches('.vol input')) setPvVol(Number(e.target.value)); });
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.vol [data-mute]')) setPvVol(pvVol ? 0 : pvLast); });
 // url の曲を鳴らす。box = 波形と、鳴っている印 (.playing) を付ける所
 function playSong(url, box, onEnd) {
   stopPreview();
   if (!url) return;
-  const a = mvpAudio = new Audio(url); a.volume = 0.7;
+  const a = mvpAudio = new Audio(url); a.volume = pvGain();
   let pk = null; peaksOf(url).then((x) => { pk = x; if (mvpAudio === a) setWave(box, x); });
   const bad = () => { if (mvpAudio !== a) return; stopPreview(); toast('試聴の音を再生できませんでした'); };
   const bars = box.querySelectorAll('.wv i');
@@ -1624,7 +1640,7 @@ function songBox(el, list, o) {
   const show = () => {
     const u = safeUrl(cur.image), has = !!urlOf(cur);
     st.innerHTML = `<div class="sg-bg" ${u ? `style="background-image:url('${u}')"` : ''}></div>${stripHtml(cur, o.who, o.map)}
-      <div class="sg-ct"><button type="button" class="sg-pl" ${has ? '' : 'disabled'} aria-label="${esc(cur.name)} を鳴らす、止める"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-stop-filled"></i></button>${has ? waveHtml() : '<span class="wv-no">試聴の音はまだありません</span>'}<div class="sg-ac">${o.act(cur)}</div></div>`;
+      <div class="sg-ct"><button type="button" class="sg-pl" ${has ? '' : 'disabled'} aria-label="${esc(cur.name)} を鳴らす、止める"><i class="ti ti-player-play-filled"></i><i class="ti ti-player-stop-filled"></i></button>${has ? waveHtml() : '<span class="wv-no">試聴の音はまだありません</span>'}${has ? volHtml() : ''}<div class="sg-ac">${o.act(cur)}</div></div>`;
     box.querySelectorAll('.jk').forEach((b) => { const on = b.dataset.song === cur.id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     setWave(box, null); if (has) peaksOf(urlOf(cur)).then((pk) => { if (!mvpAudio) setWave(box, pk); });
   };

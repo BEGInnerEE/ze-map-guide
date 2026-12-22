@@ -1156,3 +1156,15 @@ html{scroll-padding-top:72px}
 .ma-f2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ma-add{margin-bottom:0}
 @media (max-width:900px){.ma-pub{grid-template-columns:minmax(0,1fr);padding:18px}.ma-steps{grid-template-columns:minmax(0,1fr)}.ma-meta{grid-template-columns:104px minmax(0,1fr)}.ma-f2{grid-template-columns:minmax(0,1fr)}}
+/* 試聴の音量 */
+.vol{flex:none;display:inline-flex;align-items:center;gap:8px}
+.vol button{background:none;border:0;padding:6px;color:var(--fog2);font-size:20px;line-height:1;display:grid}
+.vol button:hover{color:#fff}
+.vol input{-webkit-appearance:none;appearance:none;width:104px;height:20px;background:none;cursor:pointer}
+.vol input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--gold) var(--v,70%),#ffffff33 var(--v,70%))}
+.vol input::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--gold) var(--v,70%),#ffffff33 var(--v,70%))}
+.vol input::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:#fff}
+.vol input::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:#fff}
+.pn .vol{display:flex;margin-top:12px}
+.pn .vol input{flex:1;width:auto}
+@media (max-width:900px){.sg-ct .vol input{width:84px}.sg-ct .vol{order:3}.sg-ct .sg-ac{order:4;width:auto;margin-left:auto}}

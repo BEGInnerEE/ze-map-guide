@@ -148,9 +148,10 @@
     stop();
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const b = ctx.createBuffer(2, chs[0].length, FS); b.copyToChannel(chs[0], 0); b.copyToChannel(chs[1], 1);
-    const src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination);
+    const src = ctx.createBufferSource(); src.buffer = b;
+    const gn = ctx.createGain(); gn.gain.value = pvGain(); src.connect(gn); gn.connect(ctx.destination);
     src.onended = () => { if (player && player.src === src) stop(); };
-    src.start(); player = { ctx, src };
+    src.start(); player = { ctx, src, gn };
     if (btn) btn.classList.add('ma-playing');
   }
   // 画像: まん中を正方形に切って 256×256 の PNG にする (ゲームの HUD と同じ物)
@@ -252,7 +253,7 @@
         <div class="ma-sel">
           <label><span>始まり (秒)</span><input type="number" id="maStart" min="0" step="0.1" value="0"></label>
           <label class="ma-len"><span>長さ (秒)</span><input type="range" id="maLenR" min="${LEN_MIN}" max="${LEN_MAX}" step="0.5" value="${LEN_DEF}"><input type="number" id="maLen" min="${LEN_MIN}" max="${LEN_MAX}" step="0.5" value="${LEN_DEF}"></label>
-          <button type="button" class="btn sm" id="maPlay"><i class="ti ti-player-play"></i>仕上がりを聞く</button>
+          <button type="button" class="btn sm" id="maPlay"><i class="ti ti-player-play"></i>仕上がりを聞く</button>${volHtml()}
         </div>
         <p class="ma-meas" id="maMeas">音量は、追加するときに自動でそろえます。</p>
         <div class="ma-meta"><label class="ma-cover" id="maCover"><input type="file" accept="image/*" id="maImg" hidden><span id="maCovIn"></span></label><div>
@@ -299,7 +300,7 @@
       const pv = e.target.closest('[data-prev]');
       if (pv) {
         const was = pv.classList.contains('ma-playing'); stop(); if (was) return;
-        const a = new Audio(pv.dataset.prev); a.volume = 0.7; a.onended = stop; a.onerror = () => { stop(); toast('試聴の音を再生できませんでした'); };
+        const a = new Audio(pv.dataset.prev); a.volume = pvGain(); a.onended = stop; a.onerror = () => { stop(); toast('試聴の音を再生できませんでした'); };
         player = { ctx: { close() { a.pause(); } }, src: { stop() { a.pause(); } } };
         a.play().then(() => pv.classList.add('ma-playing')).catch(() => { stop(); toast('試聴の音を再生できませんでした'); });
         return;
@@ -467,5 +468,6 @@
     if (!window.__maResize) { window.__maResize = true; window.addEventListener('resize', drawWave); }
   }
 
+  document.addEventListener('pvvol', () => { if (player && player.gn) player.gn.gain.value = pvGain(); });
   window.MvpAdmin = { render, stop };
 })();
