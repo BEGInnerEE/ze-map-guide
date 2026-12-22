@@ -408,25 +408,6 @@ async function handle(req: Request): Promise<Response> {
         publicUrl: `${SB_URL}/storage/v1/object/public/${MEDIA_BUCKET}/${path}`,
       });
     }
-    case "wsimg": {
-      // 画像の無いマップ用: ワークショップの画像の URL を Steam から調べる (1 回 100 個まで。一度調べた物は site_kv に覚える)
-      const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String).filter((x: string) => /^\d{6,12}$/.test(x)))].slice(0, 100) as string[];
-      const known: Record<string, string> = ((await db("site_kv?select=data&key=eq.wsimg").catch(() => []))?.[0]?.data) ?? {};
-      const need = ids.filter((x) => !(x in known));
-      if (need.length) {
-        const f = new URLSearchParams({ itemcount: String(need.length) });
-        need.forEach((x, i) => f.set(`publishedfileids[${i}]`, x));
-        const r = await fetch("https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/", { method: "POST", body: f, signal: AbortSignal.timeout(8000) }).then((x) => x.ok ? x.json() : null).catch(() => null);
-        let n = 0;
-        // CS2 のアイテム (730) だけ覚える。ほかのゲームの ID で一覧をふくらませられないように
-        for (const d of r?.response?.publishedfiledetails ?? []) {
-          const u = String(d?.preview_url ?? "");
-          if (Number(d?.consumer_app_id) === 730 && /^https:\/\/[\w.-]+\.(steamusercontent\.com|akamaihd\.net)\//.test(u)) { known[String(d.publishedfileid)] = u; n++; }
-        }
-        if (n && Object.keys(known).length <= 3000) await db("site_kv?on_conflict=key", { method: "POST", body: JSON.stringify({ key: "wsimg", data: known, updated_at: new Date().toISOString() }) }, "resolution=merge-duplicates,return=minimal").catch(() => null);
-      }
-      return json({ ok: true, images: Object.fromEntries(ids.filter((x) => known[x]).map((x) => [x, known[x]])) });
-    }
     case "avatars": {
       // ランキング / プレイヤーのページから: アイコンが空の人だけ Steam から取ってくる (1 回 20 人まで)
       const ids = Array.isArray(body.ids) ? body.ids.map(String).slice(0, 20) : [];

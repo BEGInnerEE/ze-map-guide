@@ -204,7 +204,7 @@ const mapImg = (m) => (m.thumbs || []).map(safeUrl).find(Boolean) || safeUrl(m.i
 function loadWsImages() {
   const ids = Array.from(new Set(pubMaps().filter((m) => !mapImg(m)).map(wsIdOf).filter(Boolean))).slice(0, 100);
   if (!ids.length) return;
-  fn('wsimg', { ids }).then((j) => {
+  fetch(SB_URL + '/functions/v1/wsimg?ids=' + ids.join(',')).then((r) => (r.ok ? r.json() : null)).then((j) => {
     const g = (j && j.images) || {}; if (!Object.keys(g).length) return;
     wsImg = Object.assign({}, wsImg, g); lsSet('zg_wsimg', wsImg);
     if (route.page === 'home') renderHome(); else if (route.page === 'browse') renderBrowse();
