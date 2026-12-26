@@ -1235,9 +1235,12 @@ html{scroll-padding-top:72px}
 .sg-ac .byc-w{min-width:260px;max-width:320px}
 .sg-ac .byc-ask{flex-wrap:nowrap}
 .sg-ac .byc-er{text-align:right}
-.ch-g{display:grid;gap:10px}
-.ch-i{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 18px;border-radius:var(--r2);background:var(--deck)}
-.ch-i b{font-size:17px}
+.vw-ch{aspect-ratio:6/5;max-height:min(74vh,720px);width:100%}
+.vw-ch .vw-c{grid-template:minmax(0,1fr)/minmax(0,1fr)}
+.vw-ch .vw-c>*{min-width:0;min-height:0}
+.vw-ch::before{inset:auto 26% 3%;height:9%}
+.ws-ch .ws-tp{aspect-ratio:46/56}
+.ws-ch .ws-tp img{width:92%}
 .shp-l{margin-top:52px;border-top:1px solid var(--steel);padding-top:14px}
 .shp-l summary{font-size:14px;color:var(--fog2);cursor:pointer}
 .shp-l summary:hover{color:var(--fog)}
@@ -1268,4 +1271,5 @@ html{scroll-padding-top:72px}
   .inv-w{width:calc(50% - 4px);min-width:0}
   .shp-t td:first-child{white-space:nowrap}
 }
+@media (max-width:820px){.vw-ch{aspect-ratio:1;max-height:62vh;width:auto}.ws-ch .ws-t{width:112px}}
 @media (prefers-reduced-motion:reduce){.vw-c.kick,.byc-ask{animation:none}}

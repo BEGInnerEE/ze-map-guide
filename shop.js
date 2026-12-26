@@ -88,19 +88,20 @@ document.addEventListener('click', (e) => {
 });
 
 // ───── 回して見る ─────
-const SPIN_N = 36, SPIN_W = 640, SPIN_H = 360;
+const SPIN_N = 36, SPIN_W = 640, SPIN_H = 360;   // 武器の 1 枚の大きさ (キャラクターは CH_W × CH_H)
 const calm = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sheets = {};
-function sheetOf(k) {
-  return sheets[k] || (sheets[k] = new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { delete sheets[k]; ng(new Error('img')); }; i.src = `img/wskin/${k}_360.webp`; }));
+function sheetOf(k, src = `img/wskin/${k}_360.webp`) {
+  k = src;
+  return sheets[k] || (sheets[k] = new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { delete sheets[k]; ng(new Error('img')); }; i.src = src; }));
 }
 /** box の中の canvas に、武器を好きな向きで描く。ドラッグ・矢印キーで回る */
-function spinView(box, k) {
+function spinView(box, k, src, SPIN_W = 640, SPIN_H = 360) {
   const cv = box.querySelector('canvas'), g = cv.getContext('2d');
   let img = null, pos = 0, raf = 0, vel = 0, drag = null, dead = false;
   const draw = () => { if (!img) return; const f = ((Math.round(pos) % SPIN_N) + SPIN_N) % SPIN_N; g.clearRect(0, 0, cv.width, cv.height); g.drawImage(img, (f % 6) * SPIN_W, Math.floor(f / 6) * SPIN_H, SPIN_W, SPIN_H, 0, 0, cv.width, cv.height); };
   const glide = () => { cancelAnimationFrame(raf); const step = () => { if (dead || drag) return; pos += vel; vel *= 0.93; draw(); if (Math.abs(vel) > 0.02) raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); };
-  sheetOf(k).then((i) => {
+  sheetOf(k, src).then((i) => {
     if (dead) return; img = i; box.classList.add('ready'); draw();
     if (calm()) return;
     // 選んだときに 1 回だけ、くるっと正面を向く
@@ -155,24 +156,70 @@ const wearBtn = (x, k, label, alive) => `<button type="button" class="btn ${k ? 
 /** マイページのインベントリに出す、持っている武器スキン */
 const wepInv = (list, cur, alive) => `<div class="inv-g inv-wide"><div class="ld-k">武器スキン <a class="inv-adm" href="#/me/shop">ショップで見る</a></div><div class="inv-list">${list.map((x) => { const on = cur[x.w] === x.k; return `<button type="button" class="inv-i inv-w ${on ? 'on' : ''}" data-wear="${on ? '' : esc(x.k)}" data-w="${esc(x.w)}" data-n="${esc(x.name)}" ${alive ? '' : 'disabled'}>${wepImg(x)}<b>${esc(x.name)}</b><span>${esc(wepKind(x))}・${on ? '付けている (押すと外す)' : '付ける'}</span></button>`; }).join('')}</div>${alive ? '' : '<p class="hint">ゲームサーバーが動いているときに変えられます。</p>'}</div>`;
 
+// ───── キャラクターの棚 (人間のスキン) ─────
+// 絵は img/chara/○○.webp、全方向は ○○_360.webp (6 × 6 = 36 枚・1 枚 460 × 560)。モデルのデータは置かない (作者さんとの約束)
+const CH_W = 460, CH_H = 560;
+const CHARA = {
+  master_chief: { text: '最初から使えるキャラクター。何も選んでいないときは、この姿になります。' },
+  pecorine: { text: '髪とスカートが、走りやジャンプに合わせて揺れます。まばたきもします。', by: 'みやび' },
+  nui: { text: '大きな帽子とマントの魔女。髪と服が動きに合わせて揺れます。', by: 'しろ' },
+  alice: { text: '武装を背負った臨戦態勢のアリス。頭の上のヘイローまで再現しています。', by: '魔王' },
+};
+const CHARA_SOON = [['alice', 'アリス']];
+const chList = (hCat) => hCat.concat(CHARA_SOON.filter(([id]) => !hCat.some((x) => x.id === id)).map(([id, name]) => ({ id, name, price: 0, soon: true })));
+const chImg = (x) => (CHARA[x.id] ? `<img src="img/chara/${esc(x.id)}.webp" alt="" loading="lazy" width="${CH_W}" height="${CH_H}">` : '<i class="ti ti-user"></i>');
+const chOwn = (x, c) => c.ownH.has(x.id);
+const chState = (x, c) => (x.soon ? '準備中' : !c.guest && c.curH === x.id ? '使用中' : x.price > 0 && !chOwn(x, c) ? ptText(x.price) : c.guest ? '無料' : x.price > 0 ? '持っている' : '無料');
+let chSel = '';
+function chShelf(c) {
+  return `<section class="ws ws-ch"><div class="ws-m"></div><div class="ws-r" role="list" aria-label="キャラクター">${chList(c.hCat).map((x) => `<button type="button" class="ws-t" role="listitem" data-csel="${esc(x.id)}"><span class="ws-tp">${chImg(x)}</span><b>${esc(x.name)}</b><span class="ws-ts ${!c.guest && c.curH === x.id ? 'u' : ''}">${esc(chState(x, c))}</span></button>`).join('')}</div></section>`;
+}
+function bindChShelf(el, c) {
+  const root = el.querySelector('.ws-ch'); if (!root) return;
+  const main = root.firstElementChild, list = chList(c.hCat);
+  const show = () => {
+    const x = list.find((q) => q.id === chSel) || list.find((q) => q.id === c.curH) || list[0], w = CHARA[x.id]; chSel = x.id;
+    if (spinStop) { spinStop(); spinStop = null; }
+    const free = !(x.price > 0) || x.def, own = !c.guest && (free || chOwn(x, c)), on = own && c.curH === x.id;
+    const act = x.soon ? '<div class="byc"><p class="byc-n">まもなく使えるようになります。</p></div>'
+      : on ? '<div class="byc"><span class="byc-on"><i class="ti ti-circle-check"></i>使用中</span></div>'
+        : own ? '<div class="byc" data-chbox><button type="button" class="btn acc" data-chuse>この姿にする</button></div>'
+          : c.guest && free ? '<div class="byc"><span class="byc-p">無料</span><button type="button" class="btn acc" data-chlogin><i class="ti ti-brand-steam"></i>ログインして使う</button></div>' : ctaBox('skin', x, c);
+    main.innerHTML = `<div class="vw vw-ch ${w ? '' : 'flat'}" ${w ? `tabindex="0" role="img" aria-label="${esc(x.name)}。左右の矢印キーで回せます"` : ''}><div class="vw-c">${chImg(x).replace(' loading="lazy"', '')}${w ? `<canvas width="${CH_W}" height="${CH_H}"></canvas>` : ''}</div>${w ? '<span class="vw-h"><i class="ti ti-arrows-horizontal"></i>ドラッグで回す</span>' : ''}</div>
+      <div class="ws-i"><p class="ws-k">人間のキャラクター</p><h2>${esc(x.name)}</h2>${w ? `<p class="ws-d">${esc(w.text)}</p>` : ''}<dl class="ws-c"><dt>強さ</dt><dd>どのキャラクターも同じ</dd>${w && w.by ? `<dt>モデル</dt><dd>${esc(w.by)} さん</dd>` : ''}</dl>${act}</div>`;
+    root.querySelectorAll('.ws-t').forEach((b) => { const s = b.dataset.csel === x.id; b.classList.toggle('on', s); b.setAttribute('aria-pressed', s); });
+    if (w) spinStop = spinView(main.querySelector('.vw'), x.id, `img/chara/${x.id}_360.webp`, CH_W, CH_H);
+    const lg = main.querySelector('[data-chlogin]'); if (lg) lg.onclick = login;
+    const use = main.querySelector('[data-chuse]');
+    if (use) use.onclick = () => {
+      use.disabled = true;
+      fn('setSkin', { side: 'human', id: x.id }).then(() => { toast(`「${x.name}」にしました。ゲームには 1 分以内に反映されます`); shopAgain(); })
+        .catch((er) => { use.disabled = false; toast('変えられませんでした: ' + er.message); });
+    };
+  };
+  root.querySelector('.ws-r').onclick = (e) => { const b = e.target.closest('[data-csel]'); if (!b || b.dataset.csel === chSel) return; chSel = b.dataset.csel; show(); if (main.getBoundingClientRect().top < 0) main.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); };
+  show();
+}
+
 // ───── ショップのページ ─────
 /** c = { guest, sid, credits, alive, wCat, ownH, curW, hCat, curH, tracks, owned, songs(el, 曲, 最初の曲) } */
 function shopPage(el, c, tab, after) {
   after = c.after = after || c.after;
   c.items = c.wCat.concat(c.hCat); shopCtx = c;
-  const sellH = c.hCat.filter((x) => x.price > 0 && !x.def), tabs = [['', '武器スキン', c.wCat.length], ['mvp', 'MVP の曲', c.tracks.length]].concat(sellH.length ? [['chara', 'キャラクター', sellH.length]] : []).filter((t) => t[2]);
+  const tabs = [['', '武器スキン', c.wCat.length], ['chara', 'キャラクター', chList(c.hCat).length], ['mvp', 'MVP の曲', c.tracks.length]].filter((t) => t[2]);
   const cur = tabs.some((t) => t[0] === tab) ? tab : tabs.length ? tabs[0][0] : '';
   if (spinStop) { spinStop(); spinStop = null; }
   let h = (c.head || '') + `<div class="shp"><nav class="shp-n" aria-label="売り場">${tabs.map(([k, n, v]) => `<a href="#/me/shop${k ? '/' + k : ''}" class="${k === cur ? 'on' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${n}<small>${v}</small></a>`).join('')}</nav>`;
   if (!c.guest && !c.alive) h += '<p class="shp-off"><i class="ti ti-plug-connected-x"></i><span>いまゲームサーバーが止まっています。見たり聞いたりはできます。買う・付けるは、サーバーが動いているときにできます。</span></p>';
   if (!tabs.length) h += '<div class="empty-box">いま売っている物はありません。</div>';
   else if (cur === 'mvp') h += '<p class="shp-d">ラウンドで MVP を取ると、選んだ曲がサーバーの全員に流れます。ジャケットを押すと、そのときの画面で試せます。</p><div id="songs"></div>';
-  else if (cur === 'chara') h += `<p class="shp-d">人間のときのキャラクターです。</p><div class="ch-g">${sellH.map((x) => { const own = c.ownH.has(x.id); return `<div class="ch-i"><b>${esc(x.name)}</b>${own ? `<span class="byc-n">${c.curH === x.id ? '使用中' : '持っている'}</span>` : ctaBox('skin', x, c)}</div>`; }).join('')}</div>`;
+  else if (cur === 'chara') h += '<p class="shp-d">人間のときのキャラクターです。見た目だけが変わります。</p>' + chShelf(c);
   else h += '<p class="shp-d">見た目・動き・音だけが変わります。強さは元の武器と同じです。</p>' + wepShelf(c);
   if (!c.guest) h += '<details class="shp-l"><summary>買い物の記録</summary><div class="shp-lb"><p class="hint">読み込み中</p></div></details>';
   el.innerHTML = h + '</div>';
   if (after) after();
   if (cur === 'mvp') { const g = shopGot.startsWith('mvp|') ? shopGot.slice(4) : ''; c.songs(c.tracks.filter((t) => !c.owned.has(t.id)).reverse().concat(c.tracks.filter((t) => c.owned.has(t.id))), { start: g, autoplay: !!g }); }
+  else if (cur === 'chara') bindChShelf(el, c);
   else if (cur === '') bindWepShelf(el, c);
   shopGot = cur === 'mvp' ? '' : shopGot;
   const lg = el.querySelector('.shp-l');
